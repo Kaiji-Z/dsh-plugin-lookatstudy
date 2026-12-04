@@ -12,7 +12,7 @@
 
 import type { ClientContext } from './faces.ts'
 
-export type PanelTheme = 'light' | 'dark'
+type PanelTheme = 'light' | 'dark'
 
 // (The pure preference resolver that used to live here — hostPanelTheme —
 // went DOM-primary with the live P16 catch: wirePanelTheme below reads the
@@ -88,7 +88,7 @@ export function subscribeFollowHostTheme(listener: () => void): () => void {
  * measurably hurts return-sweep tracking). Browser-local, same pattern as
  * the follow-host preference. */
 const READWIDTH_KEY = 'dsh-plugin-lookatstudy:reading-width'
-export type ReadingWidth = 'tiers' | 'free'
+type ReadingWidth = 'tiers' | 'free'
 
 function readStoredReadingWidth(): ReadingWidth {
   try {

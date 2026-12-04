@@ -12,7 +12,7 @@
 import type { ChatRow } from './views.tsx'
 
 /** Structural shapes of the host's event window (kept local — no host imports). */
-export interface FeedEvent {
+interface FeedEvent {
   readonly type: string
   readonly seq: number
   readonly data?: {
@@ -279,7 +279,7 @@ export function sedimentBacklog(artifacts: readonly ArtifactLike[], inlineIds: R
  *   complete (完成) — the course-count watcher (state poll), not a tool row
  * Pure; the pane maps these onto its four step rows.
  */
-export interface ImportToolStep {
+interface ImportToolStep {
   readonly state: 'absent' | 'loading' | 'done' | 'error'
 }
 
@@ -294,7 +294,9 @@ export function importProgressOf(rows: readonly ChatRow[]): { fetch: ImportToolS
     return { state }
   }
   let fetch: ImportToolStep = { state: 'absent' }
-  for (const name of ['study_import_url', 'study_import_github', 'study_import_folder', 'study_import_markdown']) {
+  // one source of truth with IMPORT_TOOLS below — a re-hardcoded twin drifted
+  // from the tested Set the moment either list grew
+  for (const name of IMPORT_TOOLS) {
     const s = last(name)
     if (s.state !== 'absent') fetch = s
   }
@@ -313,7 +315,7 @@ export const IMPORT_TOOLS: ReadonlySet<string> = new Set(['study_import_url', 's
  * stale transient failure is pure noise. A real failure — no successor —
  * stays visible; nothing is silently swallowed. Pure.
  */
-export function hideSupersededToolErrors(rows: readonly ChatRow[]): ChatRow[] {
+function hideSupersededToolErrors(rows: readonly ChatRow[]): ChatRow[] {
   const out: ChatRow[] = []
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!

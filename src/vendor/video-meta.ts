@@ -9,6 +9,9 @@ import { guardedFetchText } from './net-guard.ts'
 // no-model-client iron rule).
 // Audit B6 patch (2026-09-14): the CC-subtitle body fetch rides net-guard
 // (private-target refusal + capped read) instead of a bare .text().
+// 2026-12 plugin-side patch: a multi-part series cut at maxPages lists the dropped part
+// names in `missing` — the contract promised the truncation was disclosed, but nothing
+// signalled it (a 300-part series landed as a 200-part "complete" course).
 
 export const BILI_HEADERS: Record<string, string> = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
@@ -132,12 +135,17 @@ export async function fetchBilibiliSubtitles(
   const partName = (i: number) => `P${pages[i]?.page ?? i + 1} ${(pages[i]?.part ?? meta.title).trim()}`.trim();
 
   type Target = { cid: number; name: string };
+  // 超出 maxPages 被截掉的分P名——契约承诺在 missing 里披露
+  const truncated: string[] = [];
   let targets: Target[];
   if (id.page !== undefined) {
     const idx = pages.length > 0 ? Math.min(id.page, pages.length) - 1 : -1;
     targets = [{ cid: Number(idx >= 0 ? pages[idx]!.cid : view.data.cid ?? meta.cids[0] ?? 0), name: pages.length > 1 ? partName(idx) : meta.title }];
   } else if (pages.length > 1) {
     targets = pages.slice(0, maxPages).map((pg, i) => ({ cid: Number(pg.cid ?? 0), name: partName(i) }));
+    // 契约承诺"超出截断并在 missing 里披露"——被截掉的分P没有任何信号,
+    // 300P 的系列会以 200P 的"完整"课程落地。披露在 missing 里。
+    for (let i = maxPages; i < pages.length; i++) truncated.push(partName(i));
   } else {
     targets = [{ cid: Number(view.data.cid ?? meta.cids[0] ?? 0), name: meta.title }];
   }
@@ -189,5 +197,5 @@ export async function fetchBilibiliSubtitles(
     }
     parts.push({ name: t.name, text, lan: lane.lan });
   }
-  return { title: meta.title, owner: meta.owner, parts, missing };
+  return { title: meta.title, owner: meta.owner, parts, missing: [...missing, ...truncated] };
 }

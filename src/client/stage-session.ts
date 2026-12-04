@@ -70,7 +70,7 @@ export function unstageSession(): void {
 }
 
 /** An idempotent lifetime closer for a transient reference. */
-export type StageCloser = () => void
+type StageCloser = () => void
 
 /**
  * Hold a TRANSIENT alpha reference for an effect's lifetime so scope/binding
@@ -94,7 +94,7 @@ export function acquireStageReference(sessions: StageSessionsFace, sessionId: st
 }
 
 /** A byId row's retention counts, as the alpha list snapshot carries them. */
-export interface RetainedByRow {
+interface RetainedByRow {
   retainedBy?: Readonly<Record<string, number>>
 }
 

@@ -16,7 +16,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ValueSchemaSpec, OneOfValueSchemaSpec, ObjectValueSchemaSpec, ParameterPropertySpec, ParameterSchemaSpec } from '@deepseek-ai/dsh-tools'
 import { parseMarkdownToCourse } from './vendor/markdown-course.ts'
 import type { ParsedCourse } from './vendor/markdown-course.ts'
-import { scanFolder, buildLocalInventory } from './vendor/local-folder-scanner.ts'
+import { buildLocalInventory } from './vendor/local-folder-scanner.ts'
 import { downloadToBuffer, extractLanguagesFromReadme, fetchFileOutlines, fetchRepoInventory, fetchSingleFileContent, fetchTranslatedContent } from './vendor/repo-fetcher.ts'
 import { routeImportUrl, normalizeUrlIdentity } from './vendor/url-route.ts'
 import { guardedFetchText } from './vendor/net-guard.ts'
@@ -31,6 +31,7 @@ import {
   buildPendingDesignFromUrl,
   collectTranslations,
   matchTranslationLang,
+  translationLangOf,
   rewriteGithubImageRefs,
   inlineLocalImages,
   isolateCourseText,
@@ -241,7 +242,11 @@ function toLessonValue(ref: LessonRef, state: LearningState) {
  * @returns owner and repo.
  */
 function parseGithubUrl(url: string): { owner: string; repo: string } {
-  const match = url.match(/^(?:https?:\/\/)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?$/)
+  // www.github.com/... is the same repo — the url-router (upstream parser,
+  // unanchored) already classifies it as github, so the executor must accept
+  // what the router routes or the learner sees a spurious "not a GitHub
+  // repository URL" after a valid paste.
+  const match = url.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?$/)
   if (!match) {
     throw new Error(`lookatstudy-plugin: not a GitHub repository URL: ${JSON.stringify(url)} (expected https://github.com/<owner>/<repo>)`)
   }
@@ -264,7 +269,7 @@ const EXPORT_PROMPT_CAP = 100_000
 const textBlocks = (lines: readonly string[] | undefined | null): Array<{ type: 'text'; text: string }> => (lines ?? []).map(text => ({ type: 'text', text }) as const)
 
 /** Optional wiring for tests: a stubbable network transport. */
-export interface StudyToolsDeps {
+interface StudyToolsDeps {
   /** Fetch transport for repo fetches; defaults to the global fetch. */
   fetch?: typeof fetch
   /** study_record_answer's sliding-window rate limiter (default 8 / 120 s).
@@ -465,7 +470,11 @@ export function studyTools(store: StudyStore, deps: StudyToolsDeps = {}): ToolDe
         throw new Error(`lookatstudy-plugin: folder does not exist: ${args.path}`)
       }
       const part = args.part ?? 1
-      const existing = part <= 1 ? store.get().courses.find(c => c.source === 'folder' && c.sourceRef === args.path) : undefined
+      // Identity is the canonical forward-slash form without a trailing
+      // slash — the github and url routes canonicalize their refs the same
+      // way, and `C:\docs` vs `C:/docs` vs `C:/docs/` are one folder.
+      const folderKey = args.path.replaceAll('\\', '/').replace(/\/+$/, '')
+      const existing = part <= 1 ? store.get().courses.find(c => c.source === 'folder' && c.sourceRef === folderKey) : undefined
       if (existing !== undefined) {
         return { status: 'imported' as const, ...toImportValue(existing) }
       }
@@ -475,7 +484,7 @@ export function studyTools(store: StudyStore, deps: StudyToolsDeps = {}): ToolDe
         throw new Error(`lookatstudy-plugin: no importable files found in ${args.path}`)
       }
       const title = args.title ?? basename(args.path.replaceAll('\\', '/'))
-      const pd = buildPendingDesignFromFolder(args.path, title, docs, { translations: inventory.translations, images: inventory.images })
+      const pd = buildPendingDesignFromFolder(folderKey, title, docs, { translations: inventory.translations, images: inventory.images })
       setPendingDesign(pd)
       // Inline local images as data URLs (upstream scanner-images, 200KB cap per image)
       const localImages = new Map<string, string>()
@@ -498,7 +507,8 @@ export function studyTools(store: StudyStore, deps: StudyToolsDeps = {}): ToolDe
 
   /** Stamp the requested brief part onto the pending design and build the design_required value. */
   const designRequiredValue = (pd: PendingDesign, part: number) => {
-    const partCount = planBriefParts(pd.files).length
+    const parts = planBriefParts(pd.files)
+    const partCount = parts.length
     pd.part = part
     pd.partCount = partCount
     return {
@@ -507,7 +517,7 @@ export function studyTools(store: StudyStore, deps: StudyToolsDeps = {}): ToolDe
       repo: pd.repo,
       branch: pd.branch,
       courseTitle: partCount > 1 ? `${pd.courseTitle} (part ${part})` : pd.courseTitle,
-      fileCount: planBriefParts(pd.files)[Math.min(part, partCount) - 1]!.length,
+      fileCount: parts[Math.min(part, partCount) - 1]!.length,
       fullTreeCount: pd.fullTreeCount,
       ...(pd.availableLangs !== undefined && pd.availableLangs.length > 0 ? { availableLangs: pd.availableLangs.map(l => ({ code: l.code, name: l.name })) } : {}),
       ...(partCount > 1 ? { part, partCount } : {}),
@@ -535,10 +545,14 @@ export function studyTools(store: StudyStore, deps: StudyToolsDeps = {}): ToolDe
     // brief reports them and apply probes the interface-language mirror
     const availableLangs = extractLanguagesFromReadme(inventory.readmeMd)
     if (availableLangs.length > 0) pd.availableLangs = availableLangs
-    setPendingDesign(pd)
+    // Staged only after the fatal empty-files throw: overwriting a pending
+    // design with a file-less one left the NEXT study_apply_design reporting
+    // "design produced 0 usable lessons" instead of the real failure — and
+    // destroyed any earlier pending design it should have left alone.
     if (pd.files.length === 0) {
       throw new Error('lookatstudy-plugin: course files were discovered but no outlines could be fetched (CDN unreachable?)')
     }
+    setPendingDesign(pd)
     pendingPart = part
     return designRequiredValue(pd, part)
   }
@@ -785,9 +799,25 @@ ${p.text}`))
         }
       }
       // 0.24.0: GitHub imports pair the interface-language translation mirror
-      // (translations/<code>/<original path>, 404-skip per file) — folder
-      // imports already carry pd.translations from the local scan.
+      // (translations/<code>/<original path>, 404-skip per file). Folder
+      // imports carry the raw mirror list on pd.folderTranslations — the
+      // language PICK happens here, before collectTranslations collapses per
+      // original path (its map cannot hold two languages without losing one
+      // to readdir order, which was exactly the old accident: an en+zh folder
+      // paired whichever language the OS enumerated last).
       let translations = pd.translations
+      if (pd.folderTranslations !== undefined && pd.folderTranslations.length > 0) {
+        const langs = [...new Set(pd.folderTranslations.map(t => translationLangOf(t.path)).filter((l): l is string => l !== null))].sort()
+        if (langs.length > 0) {
+          const want = typeof args.translationLang === 'string' && args.translationLang.trim() !== '' ? args.translationLang : store.get().interfaceLang
+          const match = matchTranslationLang(want, langs.map(code => ({ code, name: code })))
+          // No interface-language match with several languages on disk falls
+          // back to the alphabetically-first — deterministic across OSes and
+          // readdir orders, and the brief already listed the alternatives.
+          const chosen = (match?.code ?? langs[0]!).toLowerCase()
+          translations = collectTranslations(pd.folderTranslations.filter(t => (translationLangOf(t.path) ?? '').toLowerCase() === chosen))
+        }
+      }
       if (pd.localContents === undefined && pd.availableLangs !== undefined && pd.availableLangs.length > 0) {
         const want = typeof args.translationLang === 'string' && args.translationLang.trim() !== '' ? args.translationLang : store.get().interfaceLang
         const match = matchTranslationLang(want, pd.availableLangs)
@@ -1316,7 +1346,7 @@ ${p.text}`))
     description:
       'Author the question bank for a section exam node (exam-v2). The exam page asks for a bank when the learner '
       + 'opens it; call this once with the full multiple-choice set. Question count follows planExamQuota on the '
-      + 'section\'s KC union (clamp 5-15); each kcTitle MUST be one of the section lessons\' concept titles '
+      + 'section\'s KC union (clamp 3-15); each kcTitle MUST be one of the section lessons\' concept titles '
       + '(anti-hallucination — unknown KC titles are rejected; read the section lessons with study_lesson first). On a '
       + 'validation error the tutor fixes the bank and simply calls again. The learner answers in the exam page; '
       + 'grading is automatic (unanswered = wrong, best-of stars kept).',
@@ -1325,7 +1355,7 @@ ${p.text}`))
       questions: {
         type: 'array',
         required: true,
-        description: 'The full question set (5-15; planExamQuota on the KC union).',
+        description: 'The full question set (3-15; planExamQuota on the KC union).',
         items: {
           type: 'object',
           additionalProperties: false,
@@ -1572,8 +1602,9 @@ ${p.text}`))
             quality: args.quality,
             intervalDays: r.intervalDays,
             nextDueAt: r.nextDueAt,
-            nextDueLessonId: r.nextDue?.lessonId,
-            nextDueLessonTitle: r.nextDue?.lessonTitle,
+            // absent, not present-but-undefined — the conformance gate treats a
+            // present key as typed, and `undefined` fails its string check
+            ...(r.nextDue !== null ? { nextDueLessonId: r.nextDue.lessonId, nextDueLessonTitle: r.nextDue.lessonTitle } : {}),
             message: `Review settled: quality ${String(args.quality)}/5, next review in about ${String(r.intervalDays)} days. Say goodbye naturally; if the learner wants more, point at the next due lesson.`,
           }
         } catch (error) {
@@ -2291,6 +2322,14 @@ ${p.text}`))
     async execute(args) {
       const sanitized = sanitizeQuiz(args)
       return mutate((state) => {
+        // Exam nodes never enter the study state machine (mastery is null
+        // forever), so a quiz card there could never offer the mark-mastered
+        // exit and its completion hook would grade nothing — exams settle
+        // through their own attempt flow. Honest refusal; the tutor fixes
+        // conversationally.
+        if (findLesson(state, args.lessonId).lesson.kind === 'exam') {
+          throw new Error(`lookatstudy-plugin: ${JSON.stringify(args.lessonId)} is an exam node — practice cards target study/practice lessons; exams generate through study_exam_bank_apply`)
+        }
         const id = artifactId('quiz', sanitized.data)
         const artifact: StudyArtifact = {
           id,

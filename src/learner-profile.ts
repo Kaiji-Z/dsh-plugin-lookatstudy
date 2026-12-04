@@ -24,12 +24,12 @@ export function isValidMbti(v: unknown): v is MbtiType {
 
 /* ---------- style 四维（真源） ---------- */
 
-export type StyleStart = 'analogy' | 'framework'
-export type StyleInteraction = 'dialogue' | 'lecture'
-export type StyleFeedback = 'direct' | 'encouraging'
-export type StylePacing = 'sequential' | 'exploratory'
+type StyleStart = 'analogy' | 'framework'
+type StyleInteraction = 'dialogue' | 'lecture'
+type StyleFeedback = 'direct' | 'encouraging'
+type StylePacing = 'sequential' | 'exploratory'
 
-export interface LearnerStyle {
+interface LearnerStyle {
   /** S/N 讲解起点：具体实例建直觉 | 框架先行 */
   start: StyleStart | null
   /** E/I 互动密度：边讲边问 | 讲完再问 */
@@ -61,7 +61,7 @@ export interface LearnerProfile {
   updatedAt: string
 }
 
-export const EMPTY_STYLE: LearnerStyle = { start: null, interaction: null, feedback: null, pacing: null }
+const EMPTY_STYLE: LearnerStyle = { start: null, interaction: null, feedback: null, pacing: null }
 
 export function emptyProfile(): LearnerProfile {
   return { name: null, mbti: null, style: { ...EMPTY_STYLE }, motiveStage: null, interests: null, freeNote: null, updatedAt: new Date(0).toISOString() }
@@ -147,8 +147,10 @@ export function parseProfile(raw: unknown): LearnerProfile {
   }
 }
 
-/** AI 提议的 patch 合并（只合并给定字段；motiveStage 恒保 base 值）。 */
-export function applyProfilePatch(base: LearnerProfile, patch: LearnerProfilePatch): LearnerProfile {
+/** AI 提议的 patch 合并（只合并给定字段；motiveStage 恒保 base 值）。
+ *  now 默认墙钟——可注入，仲裁序（updatedAt vs createdAt）才能确定性可测，
+ *  且 saveProfileEdit 的 now 参数不再是死参。 */
+export function applyProfilePatch(base: LearnerProfile, patch: LearnerProfilePatch, now: Date = new Date()): LearnerProfile {
   return {
     name: patch.name !== undefined ? str(patch.name) : base.name,
     mbti: patch.mbti !== undefined ? (isValidMbti(patch.mbti) ? patch.mbti : null) : base.mbti,
@@ -161,7 +163,7 @@ export function applyProfilePatch(base: LearnerProfile, patch: LearnerProfilePat
     motiveStage: base.motiveStage,
     interests: patch.interests !== undefined ? sanitizeInterests(patch.interests) : base.interests,
     freeNote: patch.freeNote !== undefined ? str(patch.freeNote) : base.freeNote,
-    updatedAt: new Date().toISOString(),
+    updatedAt: now.toISOString(),
   }
 }
 
@@ -174,12 +176,12 @@ const DIM_LABELS: Record<string, Record<string, string>> = {
   pacing: { sequential: '按顺序推进', exploratory: '允许跳着学' },
 }
 
-export function styleDimLabel(dimName: string, value: string): string {
+function styleDimLabel(dimName: string, value: string): string {
   return DIM_LABELS[dimName]?.[value] ?? ''
 }
 
 /** 风格倾向列表（注入用）：'先框架后细节；边讲边问；直接纠错；允许跳着学'。 */
-export function styleLeaningLine(style: LearnerStyle): string {
+function styleLeaningLine(style: LearnerStyle): string {
   const parts: string[] = []
   if (style.start) parts.push(styleDimLabel('start', style.start))
   if (style.interaction) parts.push(styleDimLabel('interaction', style.interaction))
@@ -198,7 +200,7 @@ export const MOTIVE_DISPLAY: Record<MotiveStage, { name: string; tagline: string
 }
 
 /** 16 型一句话学习画像（讲"怎么教他"，不是夸他；upstream MBTI_DISPLAY 摘要）。 */
-export const MBTI_TAGLINES: Record<MbtiType, string> = {
+const MBTI_TAGLINES: Record<MbtiType, string> = {
   INTJ: '要蓝图不要碎片：先给全貌和设计意图',
   INTP: '先要逻辑框架，例子他自己会补',
   ENTJ: '直奔目标与路径，少绕弯子',

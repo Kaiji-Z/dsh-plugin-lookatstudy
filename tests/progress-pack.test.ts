@@ -11,13 +11,12 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { studyTools } from '../src/tools.ts'
 import { emptyState, searchLessons, noteXpActivity, type LearningState } from '../src/state.ts'
 import { computeStreakTransition } from '../src/vendor/streak-transition.ts'
 import { levelFromTotalXp, XP_CORRECT, XP_WRONG, XP_MASTERED, DEFAULT_DAILY_GOAL } from '../src/vendor/xp.ts'
-
-const exec = { signal: new AbortController().signal } as unknown as ToolRunContext
+import { runTool as run } from './helpers.ts'
 
 function setup(): { byName: Map<string, ToolDefinition>; state: LearningState } {
   const state = emptyState()
@@ -31,12 +30,6 @@ const COURSE_MD = [
   '### Gradient Descent', '梯度下降通过反复沿负梯度方向更新参数来最小化损失函数。learning rate controls the step size.',
   '### Backprop', '反向传播链式法则 computes gradients layer by layer.',
 ].join('\n')
-
-async function run(map: Map<string, ToolDefinition>, name: string, args: Record<string, unknown>): Promise<any> {
-  const tool = map.get(name)!
-  assert.ok(tool, `tool ${name} registered`)
-  return tool.execute(args, exec)
-}
 
 /* ---- 1.6 full-text search ---- */
 

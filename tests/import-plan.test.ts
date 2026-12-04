@@ -19,6 +19,7 @@ import { emptyState, type LearningState } from '../src/state.ts'
 import { estimateTokens, contextPercent, formatTokenCount } from '../src/vendor/token-estimate.ts'
 import { planBriefParts, renderDesignBrief, buildPendingDesignFromFolder } from '../src/import-design.ts'
 import type { DesignFile } from '../src/import-design.ts'
+import { runTool } from './helpers.ts'
 
 /* ---- token-estimate (upstream T1-T4 mirror) ---- */
 
@@ -33,7 +34,11 @@ test('estimateTokens: ASCII 4ch/token, CJK 1.1/char integer math, mixed, monoton
   assert.ok(Number.isFinite(estimateTokens('x'.repeat(100000))))
 })
 
-test('contextPercent and formatTokenCount edge behavior', () => {
+test('contextPercent and formatTokenCount edge behavior (vendored engine contract)', () => {
+  // These render NOWHERE in the product (the panel folds its own
+  // ctxSegments/fmtTokens in views.tsx); the block pins the vendored
+  // engine's own contract so an upstream catch-up port cannot silently
+  // change number shaping.
   assert.equal(contextPercent(1000, null), null)
   assert.equal(contextPercent(1000, 0), null)
   assert.equal(contextPercent(0, 1000), 0)
@@ -81,8 +86,9 @@ test('renderDesignBrief shows the requested part and its part banner', () => {
   const p2 = renderDesignBrief(pending, 2)
   assert.ok(p1.includes('Brief part 1 of'), 'banner names the part')
   assert.ok(p2.includes('Brief part 2 of'))
-  assert.ok(!p1.includes('doc7.md') || p1.includes('doc7.md') === p2.includes('doc7.md') || true)
-  // part 2 must not be identical to part 1 (different file slices)
+  // the boundary file lands in EXACTLY ONE part — the two renders are disjoint
+  // slices of the same file list
+  assert.equal(p1.includes('doc7.md'), !p2.includes('doc7.md'), 'doc7.md sits in exactly one of the two parts')
   assert.notEqual(p1, p2)
   // small sets: single part, no banner
   const small = buildPendingDesignFromFolder('/x', 'SmallCourse', [{ path: 'a.md', content: '# A\n\nbody', kind: 'md', title: 'a', lang: 'en' } as never])
@@ -96,11 +102,7 @@ test('folder import part flow: two parts apply as two courses with distinct titl
     return studyTools({ get: () => state, save: () => {} })
   })()
   const byName = new Map<string, ToolDefinition>(tools.map(t => [t.name, t]))
-  const exec = { signal: new AbortController().signal } as unknown as ToolRunContext
-  const run = async (name: string, args: Record<string, unknown>) => {
-    const tool = byName.get(name)!
-    return tool.execute(args, exec) as Promise<Record<string, unknown>>
-  }
+  const run = (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => runTool(byName, name, args)
   try {
     // 100 files × full 40-heading outlines ≈ 2.5k tokens each → several 48k parts
     for (let i = 0; i < 100; i++) {

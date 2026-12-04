@@ -10,7 +10,7 @@
 
 export type ToastSeverity = 'default' | 'success' | 'error' | 'warning' | 'info'
 
-export interface ToastAction {
+interface ToastAction {
   readonly label: string
   readonly onClick?: () => void
 }
@@ -25,7 +25,7 @@ export interface ToastItem {
   exiting: boolean
 }
 
-export interface ShowToastOpts {
+interface ShowToastOpts {
   severity?: ToastSeverity
   duration?: number
   action?: ToastAction

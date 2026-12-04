@@ -47,6 +47,12 @@ export interface PendingDesign {
   partCount?: number
   /** Translations keyed by original file path (translations/{lang}/{path}). */
   translations?: ReadonlyMap<string, { lang: string; content: string }>
+  /** Folder imports only: the scan's RAW translations/ mirror list — every
+   *  language, one entry per file. study_apply_design picks the learner's
+   *  language from this BEFORE the per-path collapse (collectTranslations
+   *  keeps one entry per path with last-write-wins, so a two-language folder
+   *  collapsed by readdir order paired an arbitrary language). */
+  folderTranslations?: ReadonlyArray<{ path: string; content: string }>
   /** Translation languages the README declares (0.24.0, github imports):
    *  the [名](translations/<code>/README.md) link set — apply-side mirror
    *  probing pairs the learner's interface language against these. */
@@ -67,20 +73,20 @@ export function isolateCourseText(body: string): string {
 }
 
 /** The tutor's JSON as declared by study_apply_design's parameters. */
-export interface DesignLessonJson {
+interface DesignLessonJson {
   title: string
   file: string
   anchor?: string
   world?: string
 }
 
-export interface DesignSectionJson {
+interface DesignSectionJson {
   title: string
   lessons: DesignLessonJson[]
 }
 
 /** The design after validation/cleaning; unknown files dropped, worlds coerced. */
-export interface ValidatedDesign {
+interface ValidatedDesign {
   sections: Array<{
     title: string
     lessons: Array<{ title: string; file: string; anchor: string | null; world: 'study' | 'practice' }>
@@ -90,7 +96,7 @@ export interface ValidatedDesign {
 }
 
 /** Cap that keeps one design turn's JSON within a sane output size. */
-export const COARSE_DESIGN_FILE_THRESHOLD = 80
+const COARSE_DESIGN_FILE_THRESHOLD = 80
 
 /**
  * Match the learner's interface language against the repo's declared
@@ -115,7 +121,7 @@ export function matchTranslationLang(want: string | undefined, available: Readon
  * rejected — the brief has always carried the rule, but nothing enforced it,
  * so a flash-tier tutor's 1:1 file→lesson design shipped 45k-char lessons.
  */
-export const LESSON_MAX_CHARS = 8000
+const LESSON_MAX_CHARS = 8000
 
 /**
  * Count the in-span headings a lesson could be split by: direct children for
@@ -195,7 +201,13 @@ export function buildPendingDesignFromFolder(path: string, title: string, docs: 
     files,
     fullTreeCount: docs.length,
     localContents,
-    ...(extra?.translations !== undefined && extra.translations.length > 0 ? { translations: collectTranslations(extra.translations) } : {}),
+    ...(extra?.translations !== undefined && extra.translations.length > 0 ? {
+      // Raw list + declared languages (drives the brief's Translations line,
+      // exactly like github imports): the language PICK happens apply-side,
+      // before collectTranslations collapses per path.
+      folderTranslations: extra.translations,
+      availableLangs: [...new Set(extra.translations.map(t => translationLangOf(t.path)).filter((l): l is string => l !== null))].sort().map(code => ({ code, name: code })),
+    } : {}),
     // NOTE: localImages is NOT set here — study_import_folder builds the real
     // path→data-URL map in tools.ts and overwrites this field only when
     // non-empty. (The always-empty placeholder Map that used to sit here was
@@ -222,6 +234,12 @@ export function inlineLocalImages(content: string, filePath: string, images: Rea
     const data = images.get(resolve(ref))
     return data === undefined ? m : `${open}${data}${close}`
   })
+}
+
+/** The translations/{lang}/ directory segment of a scanned mirror path. */
+export function translationLangOf(path: string): string | null {
+  const m = path.match(/^translations\/([^/]+)\//)
+  return m === null ? null : m[1]!
 }
 
 /** translations/{lang}/{originalPath} → Map<originalPath, {lang, content}> (upstream translation pairing). */
@@ -361,7 +379,7 @@ export function renderDesignBrief(pending: PendingDesign, part = 1): string {
 
 /** Context-budget per brief part (upstream import v2 batching semantics, dsh-adapted:
  *  the brief is the plugin's classification input, so the split rides the brief). */
-export const BRIEF_PART_TOKEN_BUDGET = 48_000
+const BRIEF_PART_TOKEN_BUDGET = 48_000
 
 /** Greedily pack brief files into token-budgeted parts (upstream Step-2 batching).
  *  A single file larger than the budget gets its own part (never dropped). */
@@ -393,7 +411,7 @@ function briefFileBlock(file: DesignFile): string {
 }
 
 /** One H2/H3 heading with its line number (code-fence aware). */
-export interface HeadingLine {
+interface HeadingLine {
   level: 2 | 3
   title: string
   line: number
@@ -575,7 +593,7 @@ export function headingsSimilar(a: string, b: string): boolean {
  * HTML imgs convert to markdown. One unified regex pass so HTML→markdown
  * conversion is never re-scanned with a shared index.
  */
-export function replaceImagesByPosition(content: string, originalImgs: readonly string[]): string {
+function replaceImagesByPosition(content: string, originalImgs: readonly string[]): string {
   let imgIdx = 0
   const pattern = /!\[([^\]]*)\]\(([^)]+)\)|<img[^>]+src=["']([^"']+)["'][^>]*>/gi
   return content.replace(pattern, (match, mdAlt: string, _mdSrc: string, htmlSrc?: string) => {

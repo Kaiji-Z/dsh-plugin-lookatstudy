@@ -27,13 +27,27 @@ function sh(command, args) {
   return res.status ?? 1
 }
 
-gate('tests', () => ({
-  exit: sh('node', ['--import', 'tsx', '--test', 'tests/*.test.ts']),
-  checks: [{ ok: true, label: 'node:test suite (glob quoted for git-bash)' }],
-}))
+gate('tests', () => {
+  const res = spawnSync('node', ['--import', 'tsx', '--test', 'tests/*.test.ts'], { encoding: 'utf8', shell: process.platform === 'win32' })
+  // Run captured, then echoed — same visible stream as stdio:inherit, but the
+  // gate can read the summary: a glob that suddenly matches nothing must not
+  // report PASS with zero tests executed.
+  if (res.stdout !== null && res.stdout !== '') process.stdout.write(res.stdout)
+  if (res.stderr !== null && res.stderr !== '') process.stderr.write(res.stderr)
+  const m = /[ℹ]?\s*tests (\d+)\s*$/m.exec(res.stdout ?? '')
+  const count = m === null ? -1 : Number(m[1])
+  const FLOOR = 400
+  return {
+    exit: res.status ?? 1,
+    checks: [
+      { ok: res.status === 0, label: 'node:test suite (the runner expands the glob)' },
+      { ok: count >= FLOOR, label: `tests executed: ${count >= 0 ? String(count) : 'summary not found'} ≥ floor ${FLOOR}` },
+    ],
+  }
+})
 
 gate('typecheck', () => {
-  // Audit C23, owner decision 2026-09-14 (option A): the 32-tool schema
+  // Audit C23, owner decision 2026-09-14 (option A): the 34-tool schema
   // surface was rewritten onto dsh-tools' own literal DSL with
   // as-const-satisfies inference (NOT schemastery — dsh-tools ships no
   // schemastery constructor; the framing in the parked note was wrong), and
@@ -42,9 +56,14 @@ gate('typecheck', () => {
   const BUDGET = 0
   const res = spawnSync('pnpm', ['exec', 'tsc', '--noEmit'], { encoding: 'utf8', shell: process.platform === 'win32' })
   const errors = ((res.stdout ?? '') + (res.stderr ?? '')).split('\n').filter(l => l.includes(': error TS')).length
+  // The child's exit code is load-bearing too: config-level failures (TS18003,
+  // a tsconfig JSON error) and a dead `pnpm exec tsc` emit NO `: error TS`
+  // lines — counting diagnostics alone let the ratchet go green while tsc
+  // itself failed (the exact pipe-trap class this script exists to close).
+  const childFailed = res.status === null || res.status !== 0
   return {
-    exit: errors > BUDGET || res.status === null ? 1 : 0,
-    checks: [{ ok: errors <= BUDGET, label: `tsc strict errors: ${errors} ≤ frozen budget ${BUDGET} (C23 hard gate since the schema rewrite)` }],
+    exit: childFailed || errors > BUDGET ? 1 : 0,
+    checks: [{ ok: !childFailed && errors <= BUDGET, label: `tsc exit ${String(res.status)}, strict errors: ${errors} ≤ frozen budget ${BUDGET} (C23 hard gate since the schema rewrite)` }],
   }
 })
 

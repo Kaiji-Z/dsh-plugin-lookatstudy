@@ -6,7 +6,7 @@
 import z from '@deepseek-ai/schemastery'
 
 /** Tutoring soul injected into the system prompt (LookatStudy's three builtin souls). */
-export type TutorMode = 'direct' | 'guide' | 'practice'
+type TutorMode = 'direct' | 'guide' | 'practice'
 
 /** Resolved plugin configuration. */
 export interface Config {

@@ -12,11 +12,10 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { studyTools } from '../src/tools.ts'
 import { emptyState, gatherConsolidationWindow, type LearningState } from '../src/state.ts'
-
-const exec = { signal: new AbortController().signal } as unknown as ToolRunContext
+import { runTool as run } from './helpers.ts'
 
 function setup(): { byName: Map<string, ToolDefinition>; state: LearningState } {
   const state = emptyState()
@@ -30,12 +29,6 @@ const COURSE_MD = [
   '### Alpha', 'alpha body with enough substance to teach from.',
   '### Beta', 'beta body with enough substance to teach from.',
 ].join('\n')
-
-async function run(map: Map<string, ToolDefinition>, name: string, args: Record<string, unknown>): Promise<any> {
-  const tool = map.get(name)!
-  assert.ok(tool, `tool ${name} registered`)
-  return tool.execute(args, exec)
-}
 
 test('gatherConsolidationWindow: watermark-sliced, capped, time-ordered, pure', async () => {
   const { byName, state } = setup()

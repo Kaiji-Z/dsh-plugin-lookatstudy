@@ -206,7 +206,7 @@ export const UPSTREAM_CSS = `
 .lks-ui .lks-lessorow-title{font-size:12.5px;font-weight:600;line-height:1.35;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lks-ui .lks-lessorow-bar{display:block;height:3px;border-radius:2px;background:rgb(0 0 0/0.4);overflow:hidden}
 .lks-ui .lks-lessorow-bar i{display:block;height:100%;background:var(--brand);transform-origin:left;transition:transform .3s var(--ease-out-expo)}
-.lks-ui .lks-lessorow:focus-visible,.lks-ui .lks-railsec-head:focus-visible{outline:none;box-shadow:0 0 0 2px var(--business-primary)}
+.lks-ui .lks-lessorow:focus-visible,.lks-ui .lks-railsec-head:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,var(--brand-ring))}
 .lks-ui .lks-lessorow.st-mastered .lks-lessorow-bar i{background:var(--gold)}
 .lks-ui .lks-lessorow-due{flex:none;min-width:15px;height:15px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;background:var(--review);color:#fff;font-size:10px;font-weight:800;box-shadow:0 0 0 2px var(--surface-1)}
 .lks-ui .lks-lessorow-spin{flex:none;display:flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:999px;background:var(--surface-0);color:var(--accent);box-shadow:0 2px 8px -2px rgb(var(--shadow-rgb)/0.45);pointer-events:none;animation:lks-spin 1s linear infinite}
@@ -408,10 +408,10 @@ export const UPSTREAM_CSS = `
    while a reading is active. */
 .lks-ui .lks-readtoggle{display:inline-flex;align-items:center;gap:5px;flex:none;border:none;border-radius:8px;background:rgb(var(--ink-rgb)/0.05);color:var(--ink-muted);font:inherit;font-size:12px;font-weight:600;padding:3px 9px;cursor:pointer;transition:color .15s,background .15s}
 .lks-ui .lks-readtoggle:hover{color:var(--ink);background:rgb(var(--ink-rgb)/0.08)}
-.lks-ui .lks-readtoggle:focus-visible{box-shadow:0 0 0 2px var(--business-primary);outline:none}
+.lks-ui .lks-readtoggle:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,var(--brand-ring));outline:none}
 .lks-ui .lks-readstop{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;border:none;border-radius:6px;background:none;color:var(--ink-faint);cursor:pointer;transition:color .15s,background .15s}
 .lks-ui .lks-readstop:hover{color:var(--warning-light);background:rgb(var(--warning-rgb)/0.08)}
-.lks-ui .lks-readstop:focus-visible{box-shadow:0 0 0 2px var(--business-primary);outline:none}
+.lks-ui .lks-readstop:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,var(--brand-ring));outline:none}
 
 /* ══════════ C-track (P11a): interaction chrome ══════════ */
 /* C1: the scroll-to-bottom FAB (red pulse while streaming) */
@@ -524,7 +524,7 @@ export const UPSTREAM_CSS = `
 .lks-ui .lks14-stage-content{position:absolute;top:0;left:0}
 .lks-ui .lks14-stage-content.glide{transition:transform 150ms var(--ease-out-quart)}
 @media (prefers-reduced-motion:reduce){.lks-ui .lks14-stage-content.glide{transition:none}}
-.lks-ui .lks14-stage-tools{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:10;display:flex;align-items:center;gap:2px;padding:4px;border-radius:14px;background:rgb(var(--surface0-rgb,17 17 20)/0.9);backdrop-filter:blur(8px);border:1px solid var(--border);box-shadow:0 8px 24px -4px rgb(var(--shadow-rgb)/0.18),0 2px 6px -2px rgb(var(--shadow-rgb)/0.12)}
+.lks-ui .lks14-stage-tools{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:10;display:flex;align-items:center;gap:2px;padding:4px;border-radius:14px;background:rgb(var(--surface-0-rgb,17 17 20)/0.9);backdrop-filter:blur(8px);border:1px solid var(--border);box-shadow:0 8px 24px -4px rgb(var(--shadow-rgb)/0.18),0 2px 6px -2px rgb(var(--shadow-rgb)/0.12)}
 .lks-ui .lks14-stage-tools button{width:32px;height:32px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink-muted);font-size:15px;font-weight:700;cursor:pointer}
 .lks-ui .lks14-stage-tools button:hover{background:rgb(var(--ink-rgb)/0.05);color:var(--ink-strong)}
 .lks-ui .lks14-stage-tools button:disabled{opacity:.3;pointer-events:none}
@@ -534,7 +534,7 @@ export const UPSTREAM_CSS = `
 .lks-ui .lks14-board-head{display:flex;align-items:center;gap:8px;padding:12px 16px 8px;font-size:13px;font-weight:700;color:var(--ink);flex:none;min-width:0}
 .lks-ui .lks14-board-head svg{color:var(--ink-muted);flex:none}
 .lks-ui .lks14-board-stage{flex:1;min-height:0;padding:0 8px 8px}
-.lks-ui .lks14-board-stage> .lks14-stage{border-radius:14px;border:1px solid var(--border-faint);background:rgb(var(--surface0-rgb,17 17 20)/0.6);overflow:hidden}
+.lks-ui .lks14-board-stage> .lks14-stage{border-radius:14px;border:1px solid var(--border-faint);background:rgb(var(--surface-0-rgb,17 17 20)/0.6);overflow:hidden}
 .lks-ui .lks14-board-artifact{padding:20px;width:fit-content;max-width:1200px}
 /* issue #10: the board stage handles oversize via zoom — the table lays out
    normally inside a bounded card (display:block + overflow was made for the
@@ -631,13 +631,12 @@ export const UPSTREAM_CSS = `
 .lks-ui .lks-worldtab:hover{color:rgb(255 255 255/0.8)}
 .lks-ui .lks-worldtab.on{background:color-mix(in srgb,var(--brand) 30%,transparent);color:var(--brand)}
 .lks-ui .lks-worldtab[data-testid='world-tab-practice'].on{background:color-mix(in srgb,var(--accent) 30%,transparent);color:var(--accent)}
-.lks-ui .lks-worldtab:focus-visible{box-shadow:0 0 0 2px var(--business-primary);outline:none}
+.lks-ui .lks-worldtab:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,var(--brand-ring));outline:none}
 .lks-ui .lks-empty-practice{padding:32px 16px;text-align:center;color:var(--ink-muted);font-size:12.5px}
 /* the streaming spinner badge on the ball (upstream Loader2 chip) */
 /* the rail's streaming notice pill (typing dot + copy) */
 .lks-ui .lks-stream-note{position:absolute;bottom:10px;left:10px;right:10px;z-index:45;display:flex;align-items:center;justify-content:center;gap:7px;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,var(--surface-0) 88%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);color:var(--accent);font-size:11px;font-weight:700;box-shadow:0 4px 12px -4px rgb(var(--shadow-rgb)/0.5);pointer-events:none}
 .lks-ui .lks-typing-dot{width:6px;height:6px;border-radius:999px;background:currentColor;animation:lks-blink 1.2s ease-in-out infinite}
-@keyframes lks-spin{to{transform:rotate(360deg)}}
 @keyframes lks-blink{0%,100%{opacity:.25}50%{opacity:1}}
 
 /* ── D7: the import pane — five source tabs + the installer progress screen ── */
@@ -650,7 +649,7 @@ export const UPSTREAM_CSS = `
 .lks-ui .lks14-importtab{flex:1;min-width:64px;display:flex;align-items:center;justify-content:center;gap:4px;padding:6px 2px;border:none;border-radius:7px;background:none;color:rgb(255 255 255/0.5);font:inherit;font-size:11px;font-weight:700;cursor:pointer;transition:color .15s}
 .lks-ui .lks14-importtab:hover{color:rgb(255 255 255/0.8)}
 .lks-ui .lks14-importtab.on{background:color-mix(in srgb,var(--brand) 15%,transparent);color:var(--brand)}
-.lks-ui .lks14-importtab:focus-visible{box-shadow:0 0 0 2px var(--business-primary);outline:none}
+.lks-ui .lks14-importtab:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,var(--brand-ring));outline:none}
 .lks-ui .lks14-importform{display:flex;flex-direction:column;gap:8px;margin-top:10px}
 .lks-ui .lks14-importmd{resize:vertical;min-height:76px;font-family:inherit}
 .lks-ui .lks14-importbtn{width:100%}
@@ -687,7 +686,7 @@ export const UPSTREAM_CSS = `
 .lks-ui .lks-codeblock:hover .lks-codeblock-copy{opacity:1}
 .lks-ui .lks-codeblock-copy:hover{color:var(--brand)}
 .lks-ui .lks-codeblock-copy.copied{color:var(--brand)}
-.lks-ui .lks-codeblock-copy:focus-visible{opacity:1;box-shadow:0 0 0 2px var(--business-primary);outline:none;border-radius:4px}
+.lks-ui .lks-codeblock-copy:focus-visible{opacity:1;box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,var(--brand-ring));outline:none;border-radius:4px}
 @media (pointer:coarse){.lks-ui .lks-codeblock-copy{opacity:1}}
 .lks-ui .lks-codeblock pre{margin:0;border-radius:0 0 8px 8px;border-top:none}
 /* the boundary fallbacks (default inline row + the rich content preview) */
@@ -761,7 +760,7 @@ export const UPSTREAM_CSS = `
 .lks-ui .lks-hdr-zoom-btn{border:1px solid var(--border-faint);background:var(--surface-1);color:var(--ink-muted);font:inherit;font-size:10px;font-weight:700;border-radius:6px;padding:2px 6px;cursor:pointer;transition:all .15s}
 .lks-ui .lks-hdr-zoom-btn:hover:not(:disabled){color:var(--ink);border-color:var(--border)}
 .lks-ui .lks-hdr-zoom-btn:disabled{opacity:.35;cursor:not-allowed}
-.lks-ui .lks-hdr-zoom-btn:focus-visible{box-shadow:0 0 0 2px var(--business-primary);outline:none}
+.lks-ui .lks-hdr-zoom-btn:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,var(--brand-ring));outline:none}
 .lks-ui .lks-hdr-zoom-val{font-size:10px;color:var(--ink-faint);min-width:32px;text-align:center}
 
 /* E1: the context ring — the host composer's occupancy meter (a 14px ring
@@ -778,7 +777,7 @@ export const UPSTREAM_CSS = `
 /* exam-gated rows carry the rule INLINE (hover-only knowledge was invisible
    to touch and screen readers) */
 .lks-ui .lks-lessorow-rule{display:block;font-size:11px;line-height:1.5;color:var(--ink-muted)}
-.lks-ui .lks14-ctxring:focus-visible{outline:none;box-shadow:0 0 0 2px var(--business-primary)}
+.lks-ui .lks14-ctxring:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,var(--brand-ring))}
 .lks-ui .lks14-ctxring .track{fill:none;stroke:rgb(var(--ink-rgb)/0.18);stroke-width:2}
 .lks-ui .lks14-ctxring .fill{fill:none;stroke:var(--brand);stroke-width:2;stroke-linecap:round;transition:stroke-dasharray .3s var(--ease-out-expo)}
 .lks-ui .lks14-ctxring .fill.hot{stroke:var(--warning)}
@@ -802,7 +801,7 @@ export const UPSTREAM_CSS = `
 .lks-ui .lks-modelface-chip{display:flex;align-items:center;gap:4px;border:1px solid var(--border-faint);background:var(--surface-1);color:var(--ink-muted);font:inherit;font-size:10px;font-weight:700;border-radius:999px;padding:2.5px 8px;cursor:pointer;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:all .15s}
 .lks-ui .lks-modelface-chip:hover:not(:disabled){color:var(--ink);border-color:var(--border)}
 .lks-ui .lks-modelface-chip:disabled{cursor:not-allowed;opacity:.75}
-.lks-ui .lks-modelface-chip:focus-visible{box-shadow:0 0 0 2px var(--business-primary);outline:none}
+.lks-ui .lks-modelface-chip:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,var(--brand-ring));outline:none}
 .lks-ui .lks-modelface-pop{position:absolute;top:calc(100% + 6px);right:0;width:240px;max-height:260px;overflow-y:auto;background:var(--surface-0);border:1px solid var(--border);border-radius:12px;box-shadow:0 16px 40px -10px rgb(var(--shadow-rgb)/0.4);padding:6px;z-index:2147481000}
 .lks-ui .lks-modelface-group{margin-bottom:4px}
 .lks-ui .lks-modelface-gname{font-size:10px;font-weight:800;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.06em;padding:4px 6px 2px}
@@ -814,7 +813,7 @@ export const UPSTREAM_CSS = `
 .lks-ui .lks-btn-attach{flex:none;align-self:flex-end;border:none;background:var(--surface-1);color:var(--ink-muted);width:32px;height:32px;border-radius:999px;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:all .15s}
 .lks-ui .lks-btn-attach:hover:not(:disabled){color:var(--ink);background:var(--surface-2)}
 .lks-ui .lks-btn-attach:disabled{opacity:.4;cursor:not-allowed}
-.lks-ui .lks-btn-attach:focus-visible{box-shadow:0 0 0 2px var(--business-primary);outline:none}
+.lks-ui .lks-btn-attach:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary,var(--brand-ring));outline:none}
 /* ── the distilled two-row head (0.19): identity+pct+delete over a hairline
    mastery bar, then search/review/worldswitch sharing one tools row ── */
 .lks-ui .lks14-railcard-row.main{min-width:0;max-width:100%;overflow:hidden}

@@ -23,8 +23,8 @@ export interface SpeechEngine {
   prewarm?(text: string): void
 }
 
-export type ReadAloudEngineName = 'edge' | 'system'
-export type ReadAloudState = 'idle' | 'speaking' | 'paused'
+type ReadAloudEngineName = 'edge' | 'system'
+type ReadAloudState = 'idle' | 'speaking' | 'paused'
 
 export interface ReadAloudStatus {
   index: number

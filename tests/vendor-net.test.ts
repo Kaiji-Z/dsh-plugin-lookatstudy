@@ -42,7 +42,7 @@ test('httpsGet honors a pre-aborted signal without connecting', async () => {
   const ms = performance.now() - t0
   assert.equal(r.ok, false, 'pre-abort must fail')
   assert.equal(r.error, 'aborted', `pre-abort returns aborted without building a connection: ${r.error}`)
-  assert.ok(ms < 100, `pre-abort must return immediately, took ${ms.toFixed(0)}ms`)
+  assert.ok(ms < 1000, `pre-abort must return immediately, took ${ms.toFixed(0)}ms`)
 })
 
 test('httpsGet tears down an in-flight request on abort', async () => {

@@ -79,6 +79,9 @@ test('markdown parses into H1/H2/H3 course tree and guards code fences', () => {
   )
   assert.ok(course.sections[0]!.lessons[0]!.body.startsWith('body of A'))
   assert.ok(course.sections[0]!.lessons[0]!.body.includes('### not a lesson'))
+  // detectLabType renders nowhere in the plugin (upstream lab-view only) —
+  // pinned so an upstream catch-up port of the vendored module cannot
+  // silently change its classification
   assert.equal(detectLabType(md), 'doc')
 })
 

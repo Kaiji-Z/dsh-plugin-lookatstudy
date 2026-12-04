@@ -16,11 +16,11 @@ import { celebrate } from './celebration.ts'
 import { studyStore } from './data.ts'
 
 /** Mirror of state.ts MASTERED_THRESHOLD (graduation). */
-export const MASTERED = 0.9
+const MASTERED = 0.9
 /** Mirror of state.ts NEAR_MASTERED_THRESHOLD (proposal zone). */
-export const NEAR_MASTERED = 0.85
+const NEAR_MASTERED = 0.85
 
-export type PostQuizActionId = 'explain-wrong' | 'retry' | 'go-deeper' | 'mark-mastered' | 'next-topic'
+type PostQuizActionId = 'explain-wrong' | 'retry' | 'go-deeper' | 'mark-mastered' | 'next-topic'
 
 export interface PostQuizAction {
   id: PostQuizActionId
@@ -60,7 +60,7 @@ export interface QuizData {
  *  lives in the same record as `done` (issue #14: a React-state-only flag
  *  resets on every remount while `done` reopens the score screen — the guard
  *  re-armed and the hook re-fired on every re-entry). */
-export interface QuizProgress {
+interface QuizProgress {
   readonly answers: number[]
   readonly done: boolean
   readonly hooked: boolean
@@ -71,8 +71,9 @@ export function quizProgressKey(lessonId: string, artifactId: string): string {
   return `dsh-plugin-lookatstudy:quiz:${lessonId}:${artifactId}`
 }
 
-export function loadQuizProgress(lessonId: string, artifactId: string, questionCount: number, storage: Pick<Storage, 'getItem'> = localStorage): QuizProgress {
+export function loadQuizProgress(lessonId: string, artifactId: string, questionCount: number, storage?: Pick<Storage, 'getItem'>): QuizProgress {
   try {
+    storage = storage ?? localStorage // the ACCESS itself throws under blocked storage — resolve inside the guard
     const raw = storage.getItem(quizProgressKey(lessonId, artifactId))
     if (raw === null) return { answers: Array<number>(questionCount).fill(-1), done: false, hooked: false }
     const parsed = JSON.parse(raw) as { answers?: unknown; done?: unknown; hooked?: unknown }
@@ -90,8 +91,9 @@ export function loadQuizProgress(lessonId: string, artifactId: string, questionC
   }
 }
 
-export function saveQuizProgress(lessonId: string, artifactId: string, progress: QuizProgress, storage: Pick<Storage, 'setItem'> = localStorage): void {
+export function saveQuizProgress(lessonId: string, artifactId: string, progress: QuizProgress, storage?: Pick<Storage, 'setItem'>): void {
   try {
+    storage = storage ?? localStorage
     storage.setItem(quizProgressKey(lessonId, artifactId), JSON.stringify(progress))
   } catch { /* storage unavailable — progress degrades to in-memory */ }
 }

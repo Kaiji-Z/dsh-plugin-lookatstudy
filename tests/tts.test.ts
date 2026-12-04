@@ -7,10 +7,10 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, existsSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, existsSync, readdirSync, rmSync, utimesSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { secMsGec, buildSsml, ttsCachePath, cachedTtsMp3, normalizeVoice, DEFAULT_TTS_VOICE } from '../src/tts.ts'
+import { secMsGec, buildSsml, ttsCachePath, cachedTtsMp3, pruneTtsCache, normalizeVoice, DEFAULT_TTS_VOICE } from '../src/tts.ts'
 
 test('secMsGec matches independently computed vectors (BigInt precision)', () => {
   // Vectors computed with Python's arbitrary-precision ints (edge-tts algorithm);
@@ -57,6 +57,60 @@ test('cachedTtsMp3 caches by voice+text and replays from disk', async () => {
     assert.equal(other.toString(), 'mp3:zh-CN-YunxiNeural:第一句。', 'a different voice is a different cache key')
     assert.equal(synths, 2)
     assert.ok(existsSync(ttsCachePath(cacheDir, '第一句。', 'zh-CN-YunxiNeural')))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('pruneTtsCache evicts the coldest entries across BOTH namespaces until the budget holds', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lks-tts-prune-'))
+  try {
+    // two namespaces like production: the Edge root and external/
+    const root = join(dir, 'tts-cache')
+    const ext = join(root, 'external')
+    mkdirSync(ext, { recursive: true })
+    const old = join(root, 'old.mp3')
+    const mid = join(ext, 'mid.wav')
+    const fresh = join(root, 'fresh.mp3')
+    const blob = Buffer.alloc(100, 1)
+    for (const p of [old, mid, fresh]) writeFileSync(p, blob)
+    const t = Date.now()
+    utimesSync(old, new Date(t - 10_000), new Date(t - 10_000))
+    utimesSync(mid, new Date(t - 5_000), new Date(t - 5_000))
+    utimesSync(fresh, new Date(t), new Date(t))
+    // budget fits exactly fresh+mid → old (coldest) goes, even across the subdir
+    pruneTtsCache(dir, 200)
+    assert.ok(!existsSync(old), 'the coldest file is evicted')
+    assert.ok(existsSync(mid) && existsSync(fresh), 'warmer files survive')
+    // under budget → nothing touched
+    pruneTtsCache(dir, 10_000_000)
+    assert.ok(existsSync(mid) && existsSync(fresh), 'an under-budget prune is a no-op')
+    // a missing dir never throws
+    pruneTtsCache(join(dir, 'nope'), 100)
+    // an unbudgeable budget evicts everything without throwing
+    pruneTtsCache(dir, 1)
+    assert.equal(readdirSync(ext).length, 0, 'external/ namespace is covered by the walk')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a cache hit refreshes recency so the prune reads true LRU order', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lks-tts-lru-'))
+  try {
+    const cacheDir = join(dir, 'tts-cache')
+    const fake = async (): Promise<Buffer> => Buffer.alloc(10, 2)
+    const first = await cachedTtsMp3(cacheDir, '句子A', DEFAULT_TTS_VOICE, fake)
+    await cachedTtsMp3(cacheDir, '句子B', DEFAULT_TTS_VOICE, fake)
+    const pathA = ttsCachePath(cacheDir, '句子A', DEFAULT_TTS_VOICE)
+    const pathB = ttsCachePath(cacheDir, '句子B', DEFAULT_TTS_VOICE)
+    // B is newer on disk; age A artificially, then HIT A — the hit must bump A back to now
+    const t = Date.now()
+    utimesSync(pathA, new Date(t - 60_000), new Date(t - 60_000))
+    await cachedTtsMp3(cacheDir, '句子A', DEFAULT_TTS_VOICE, fake)
+    const { statSync } = await import('node:fs')
+    assert.ok(statSync(pathA).mtimeMs >= statSync(pathB).mtimeMs - 5, 'the hit bumped A back to now')
+    assert.equal(first.length, 10)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

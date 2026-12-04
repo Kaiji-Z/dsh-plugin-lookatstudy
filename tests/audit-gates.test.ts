@@ -10,6 +10,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { extractArticle } from '../src/vendor/html-article.ts'
+import { runTool } from './helpers.ts'
 
 test('audit C22: the client bundle\'s react-dom requirement is declared as a peer', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { peerDependencies?: Record<string, string> }
@@ -49,7 +50,7 @@ test('audit C29: a stale design brief renders as stale after a newer import', as
   const state = emptyState()
   const tools = studyTools({ get: () => state, save: () => {} }, { fetch: async () => new Response(articleHtml(), { status: 200 }) })
   const byName = new Map(tools.map(t => [t.name, t]))
-  const run = async (name: string, args: Record<string, unknown>): Promise<any> => byName.get(name)!.execute(args, { signal: new AbortController().signal } as never)
+  const run = (name: string, args: Record<string, unknown>): Promise<any> => runTool(byName, name, args)
   const first = await run('study_import_url', { url: 'https://a.example/one' })
   const second = await run('study_import_url', { url: 'https://b.example/two' })
   const tool = byName.get('study_import_url')!

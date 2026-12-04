@@ -188,7 +188,7 @@ A feature is done if and only if ALL hold:
 ### 8.1 System entry [auto-fill] — FILLED 2026-09-14
 - Backend start command: the plugin loads INSIDE the dsh host (no standalone server). Headless one-shot: `corepack pnpm dsh --profile headless --patch <repo>/cordis.livetest.yml "<livetest-task.txt contents>"` from the harness root (AGENTS.md "Headless livetest"; the overlay sets `Config.active: on` — src/config.ts:31,38). CI form: `pnpm run verify` (.github/workflows/publish.yml:31).
 - CLI/API command to trigger a workflow: the host `/study` slash command (src/commands.ts:83 registerStudyCommand, structural CommandInvocation at :63); every learning workflow is 1:1 the `study_*` tool surface (src/tools.ts) driven by the tutor turn; the panel UI is a third seat over the same HTTP API, never the only one.
-- Command/API to fetch a trace: the dsh session log (concatenated zstd frames, decoded per-frame with the harness `packages/session/session-persistence-jsonl/lib/types/zstd.js` util — AGENTS.md "Live testing"); deterministic transcript: `node scripts/livetest-run.mjs` → `livetest-output.md`; live plugin state: `GET /lookatstudy/api/state` (src/dashboard.ts:364 route registry).
+- Command/API to fetch a trace: the dsh session log (concatenated zstd frames, decoded per-frame with the harness `packages/session/session-persistence-jsonl/lib/types/zstd.js` util — AGENTS.md "Live testing"); deterministic transcript: `node scripts/livetest-run.mjs` → `livetest-output.md`; live plugin state: `GET /lookatstudy/api/state` (src/dashboard.ts `registerDashboard` route registry).
 
 ### 8.2 Test infra [auto-fill] — FILLED 2026-09-14
 - Regression run command: `pnpm test` (package.json scripts.test: `node --import tsx --test tests/*.test.ts`); the single machine gate folding tests+build+bundle pins+secrets: `pnpm run verify` (scripts/verify.mjs).
@@ -197,7 +197,7 @@ A feature is done if and only if ALL hold:
 
 ### 8.3 Flag mechanism [auto-fill] — FILLED 2026-09-14
 - Global surface flag: `Config.active: 'auto' | 'on' | 'off'` (src/config.ts:31,38) gates the ENTIRE model-facing surface — tools register/unregister, persona sections render empty (AGENTS.md state-machine invariants). Headless runs force `on` via the cordis overlay.
-- Single feature flag in service: `historyBudget` (src/state.ts:227, fed at src/dashboard.ts:161/195) — the context-budget directive toggle.
+- Single feature flag in service: `historyBudget` (src/state.ts:342, fed at src/dashboard.ts:197/256/348/1195) — the context-budget directive toggle.
 - Per-feature flag machinery: **policy RATIFIED 2026-09-14 (owner: "都按照你的推荐来")** — the baseline-equivalence rule replaces per-feature flags for routine work: "全量回归套件绿 + state 格式只加不改 + loadState 前向迁移 = flag-off 等价物"。Exception: a rewrite of an existing user-facing surface with a plausible rollback need (panel-rewrite / exam-v2 scale) lands behind a `Config` flag where off == pre-change behavior, with a comparison run before removal.
 
 ### 8.4 Supervisor design — FILLED 2026-09-14 from the standing owner-ratified decision (§3.2 landing paragraph above; judge-criteria.md; scripts/livetest-judge.mjs). Re-confirm at the next criteria refresh.
@@ -229,9 +229,9 @@ A feature is done if and only if ALL hold:
 
 | Item | Category | Status | Source |
 |---|---|---|---|
-| 8.1 | auto-fill | FILLED 2026-09-14 | AGENTS.md Live-testing, commands.ts:83, dashboard.ts:364, config.ts:31/38, publish.yml:31 |
+| 8.1 | auto-fill | FILLED 2026-09-14 | AGENTS.md Live-testing, commands.ts, dashboard.ts `registerDashboard`, config.ts:31/38, publish.yml:31 |
 | 8.2 | auto-fill | FILLED 2026-09-14 | package.json scripts, tests/ (43 files/347 tests), node:test |
-| 8.3 | auto-fill | FILLED 2026-09-14 (per-feature: none, remediation pending) | config.ts:31/38, state.ts:227, dashboard.ts:161/195 |
+| 8.3 | auto-fill | FILLED 2026-09-14 (per-feature: none, remediation pending) | config.ts:31/38, state.ts:342, dashboard.ts:197/256/348/1195 |
 | 8.4 | must-ask | FILLED from the standing owner-ratified decision (§3.2 landing); re-confirm at next refresh | VERIFICATION.md §3.2 landing paragraph, judge-criteria.md:15/28, livetest-judge.mjs:14/23 |
 | 8.5 | must-ask | FROZEN 2026-09-14 — owner ratified by delegation | diagnosis report batch + owner answer "都按照你的推荐来" (2026-09-14) |
 | 8.7 | auto-fill→must-ask | FILLED 2026-09-14 — none detected; the self-built path is the ratified standing decision (rules 8/9 honored, no install) | package.json devDependencies, VERIFICATION.md §3.2 landing |
@@ -282,6 +282,6 @@ Output that violates a red line in VERIFICATION.md §7 is void.
   @mermaid-js/layout-elk@0.1.7），KaTeX 走 `<script integrity>` 已钉 SRI（D32）。残余暴露：
   esm.sh 或上游账户被接管 → 宿主页面任意 JS。彻底消除需要 vendoring 进 bundle（违反零依赖
   bundle 教义）或宿主提供模块完整性机制——owner 决策项，未决。
-- **tsc strict 存量 250（冻结预算棘轮）**：dsh-tools 的 schema 类型推断在纯对象字面量上塌缩
-  （render value → never），清零需要 schemastery 构造器形式重写 32 个工具的 schema——
-  owner 决策项，verify 的 typecheck 门当前以 ≤250 棘轮防继续腐坏。
+- **tsc strict 存量 250（冻结预算棘轮）→ 已清零（C23，2026-09-14，owner 决策 option A）**：schema 面已重写到 dsh-tools 自带的字面量 DSL
+  （as-const-satisfies 推断，非 schemastery——dsh-tools 没有 schemastery 构造器， parked note 里的定性是错的），
+  全树（src + tests）零 strict 错误；verify 的 typecheck 门现为 BUDGET = 0 硬门禁（34 个工具）。

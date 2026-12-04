@@ -11,12 +11,11 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { studyTools } from '../src/tools.ts'
 import { emptyState, type LearningState } from '../src/state.ts'
 import { accuracyToStars, planExamQuota, questionTimeLimitSec, getPostQuizActions } from '../src/vendor/exam-logic.ts'
-
-const exec = { signal: new AbortController().signal } as unknown as ToolRunContext
+import { runTool as run } from './helpers.ts'
 
 function setup(): { byName: Map<string, ToolDefinition>; state: LearningState } {
   const state = emptyState()
@@ -30,12 +29,6 @@ const COURSE_MD = [
   '### Alpha', 'alpha body with enough substance to teach from.',
   '### Beta', 'beta body with enough substance to teach from.',
 ].join('\n')
-
-async function run(map: Map<string, ToolDefinition>, name: string, args: Record<string, unknown>): Promise<any> {
-  const tool = map.get(name)!
-  assert.ok(tool, `tool ${name} registered`)
-  return tool.execute(args, exec)
-}
 
 /** Import + define concepts on both study lessons; returns { examId, lessonId }. */
 async function preparedCourse(): Promise<{ byName: Map<string, ToolDefinition>; state: LearningState; examId: string; lessonId: string }> {

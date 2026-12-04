@@ -16,7 +16,7 @@
 
 import { createElement, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { clampPan, fitTransform, zoomAtClamped, type PanZoomTransform } from '../vendor/panzoom.ts'
 import { IconMaximizeOutline16, IconPlusOutline16 } from './icons.tsx'
 import { tr } from './locale.ts'
@@ -53,7 +53,7 @@ export const REFIT_MIN_CONTENT_W = 120
  * change); the first repeat trips it and it stays tripped until a manual
  * gesture (zoom button, double-click, fit) resets. Monotone resizes (pane
  * drags) never repeat a key and never trip. Pure + clock-injected for tests. */
-export interface RefitBreaker {
+interface RefitBreaker {
   allow(key: string): boolean
   reset(): void
   tripped(): boolean
@@ -295,13 +295,23 @@ export function CanvasStage({ children, grid = true, testid }: {
     }
   }, [bounds, refit])
 
-  // 滚轮缩放(画布惯例:锚定光标)
-  const onWheel = useCallback((e: ReactWheelEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    const rect = stageRef.current?.getBoundingClientRect()
-    if (rect === undefined) return
-    zoomBy(e.deltaY < 0 ? STEP : 1 / STEP, e.clientX - rect.left, e.clientY - rect.top)
-  }, [zoomBy])
+  // 滚轮缩放(画布惯例:锚定光标)。React 的 onWheel 是 root 级 PASSIVE 委托
+  // (React 17+)——里面的 preventDefault 每格滚动都抛
+  // "Unable to preventDefault inside passive event listener" 且不生效,
+  // 舞台随缩放把底下的黑板滚动列一起滚。原生非 passive 监听才是真闸。
+  const zoomByRef = useRef(zoomBy)
+  useEffect(() => { zoomByRef.current = zoomBy })
+  useEffect(() => {
+    const el = stageRef.current
+    if (el === null) return
+    const onWheelNative = (e: WheelEvent): void => {
+      e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      zoomByRef.current(e.deltaY < 0 ? STEP : 1 / STEP, e.clientX - rect.left, e.clientY - rect.top)
+    }
+    el.addEventListener('wheel', onWheelNative, { passive: false })
+    return () => { el.removeEventListener('wheel', onWheelNative) }
+  }, [])
 
   // 鼠标双击:适屏↔100%(触屏走双 tap 路径)
   const onDoubleClick = useCallback(() => {
@@ -324,7 +334,6 @@ export function CanvasStage({ children, grid = true, testid }: {
     onPointerMove,
     onPointerUp,
     onPointerCancel: onPointerUp,
-    onWheel,
     onDoubleClick,
   },
     createElement('div', {

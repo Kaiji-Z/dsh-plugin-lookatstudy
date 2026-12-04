@@ -14,15 +14,14 @@ import { join } from 'node:path'
 import { studyTools } from '../src/tools.ts'
 import { loadState, saveState, type LearningState } from '../src/state.ts'
 import { setHttpsGetOverride } from '../src/vendor/repo-fetcher.ts'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { runTool as run } from './helpers.ts'
 
 const COURSE_MD = [
   '# Acceptance Course',
   '## Foundations', '### Reading', 'reading body', '### Writing', 'writing body',
   '## Practice', '### Review', 'review body',
 ].join('\n')
-
-const exec = { signal: new AbortController().signal } as unknown as ToolRunContext
 
 /** Fresh tool surface over a temp state file — the same wiring apply() uses. */
 function setup(): { byName: Map<string, ToolDefinition>; state: LearningState; dir: string } {
@@ -34,12 +33,6 @@ function setup(): { byName: Map<string, ToolDefinition>; state: LearningState; d
   // record_answer sliding window (its production default has a dedicated test).
   const byName = new Map(studyTools(store, { answerRate: { limit: 1000, windowMs: 60_000 } }).map(t => [t.name, t]))
   return { byName, state, dir }
-}
-
-async function run(byName: Map<string, ToolDefinition>, name: string, args: Record<string, unknown> = {}): Promise<any> {
-  const tool = byName.get(name)
-  assert.ok(tool, `tool ${name} registered`)
-  return tool.execute(args, exec)
 }
 
 test('acceptance: the core learning loop, frozen', async () => {

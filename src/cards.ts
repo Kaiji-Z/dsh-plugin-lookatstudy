@@ -40,7 +40,7 @@ export interface MapValue {
 }
 
 /** Canonical value of `study_record_answer`. */
-export interface AnswerValue {
+interface AnswerValue {
   lessonTitle: string
   correct: boolean
   prevMasteryPct: number
@@ -50,13 +50,13 @@ export interface AnswerValue {
 }
 
 /** Canonical value of `study_due_reviews`. */
-export interface DueValue {
+interface DueValue {
   total: number
   due: Array<{ lessonId: string; courseTitle: string; lessonTitle: string; dueAt: string; overdueDays: number }>
 }
 
 /** Canonical value of `study_record_review`. */
-export interface ReviewValue {
+interface ReviewValue {
   lessonTitle: string
   quality: number
   intervalDays: number
@@ -64,8 +64,12 @@ export interface ReviewValue {
   dueAt: string
 }
 
-/** Canonical value of `study_complete_lesson`. */
-export interface CompleteValue {
+/**
+ * Canonical value of `study_complete_lesson` (declared here — its only other
+ * consumer was the removed completeLines projection, which no surface calls:
+ * completion rides the proposal banner since upstream v0.35).
+ */
+interface CompleteValue {
   lessonTitle: string
   unlockedLessonTitles: string[]
   reviewDueAt: string
@@ -184,7 +188,7 @@ export function reviewLine(value: ReviewValue): string {
 }
 
 /** Structural slice of the end-review tool value (both status arms). */
-export interface ReviewOutcomeValue {
+interface ReviewOutcomeValue {
   status?: string
   lessonTitle?: string
   quality?: number
@@ -206,17 +210,3 @@ export function reviewOutcomeLine(value: ReviewOutcomeValue): string[] {
   return [`🏁 Review settled — quality ${String(value.quality ?? '?')}/5, next in ${String(value.intervalDays ?? '?')}d${next}`]
 }
 
-/**
- * Display lines for a completed lesson.
- * @param value - complete tool value.
- * @returns card lines.
- */
-export function completeLines(value: CompleteValue): string[] {
-  const lines = [`🎓 Mastered “${value.lessonTitle}”`]
-  for (const title of value.unlockedLessonTitles) {
-    lines.push(`🔓 Unlocked “${title}”`)
-  }
-  lines.push(`🔁 First review due ${value.reviewDueAt.slice(0, 10)}`)
-  if (value.courseComplete) lines.push('🏁 Course complete!')
-  return lines
-}

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { threadOwnerKey, isCourseOwnerKey } from '../src/thread-key.ts'
 import {
   emptyState, importCourse, bindLessonThread, archiveLessonThread,
-  setCourseThreadScope, deleteCourse, restoreCourse,
+  setCourseThreadScope, deleteCourse, restoreCourse, openReviewRound,
 } from '../src/state.ts'
 import { snapshotSectionText } from '../src/surface.ts'
 import { parseMarkdownToCourse } from '../src/vendor/markdown-course.ts'
@@ -77,17 +77,26 @@ test('course scope: re-binding an existing session stays in the group and touche
   assert.equal(state.lessonSessions[b], 's1', 'the continuing lesson mirrors the thread')
 })
 
-test('scope round-trip: switching back to lesson scope mints lesson groups while the course sediment survives', () => {
+test('scope round-trip: course→lesson re-homes each thread to its owner lesson; nothing strands at the course key', () => {
   const { state, course, a, b } = seed()
   setCourseThreadScope(state, course.id, 'course')
   bindLessonThread(state, a, 's1', '一')
   bindLessonThread(state, b, 's2', '二')
   setCourseThreadScope(state, course.id, 'lesson')
+  // every thread re-homed to its OWNER lesson's key (the old wholesale move
+  // dumped BOTH under the focused lesson's key, stranding the other lesson's
+  // sediment somewhere unreachable)
+  assert.deepEqual(state.lessonThreads[a]?.threads.map(t => t.id), ['s1'])
+  assert.deepEqual(state.lessonThreads[b]?.threads.map(t => t.id), ['s2'])
+  assert.equal(state.lessonThreads['course:' + course.id], undefined, 'the course key holds no stranded sediment')
   bindLessonThread(state, b, 's3', '课时档新线')
-  assert.ok(state.lessonThreads[b] !== undefined, 'lesson scope binds at the lesson key again')
-  assert.equal(state.lessonThreads['course:' + course.id]?.threads.length, 2, 'the course group and its threads survive untouched')
+  assert.deepEqual(state.lessonThreads[b]?.threads.map(t => t.id), ['s2', 's3'], 'lesson scope binds into the owner\'s own group')
   setCourseThreadScope(state, course.id, 'course')
-  assert.equal(state.lessonThreads['course:' + course.id]?.threads.length, 2, 'switching back resumes the same sediment')
+  // focus unset → no wholesale adoption; new course binds land at the course key
+  bindLessonThread(state, a, 's4', '课程档新线')
+  assert.deepEqual(state.lessonThreads['course:' + course.id]?.threads.map(t => t.id), ['s4'])
+  // the re-homed sediment survives untouched under the lesson keys
+  assert.deepEqual(state.lessonThreads[b]?.threads.map(t => t.id), ['s2', 's3'])
 })
 
 test('course scope: archiving the active thread re-syncs every mirrored lesson', () => {
@@ -223,4 +232,54 @@ test('adoption never overwrites: an occupied target or an empty source skips it'
   setCourseThreadScope(state, course.id, 'course')
   assert.deepEqual(state.lessonThreads[`course:${course.id}`]?.threads.map(t => t.id), ['cs'], 'the course group\'s own sediment wins — the lesson group stays put')
   assert.deepEqual(state.lessonThreads[a]?.threads.map(t => t.id), ['legacy', 'newer'])
+})
+
+// ——— course→lesson re-home (audit round 2026-12-04): review threads stay
+// addressable, merges never lose threads, dead mirrors re-point ———
+
+test('re-home: after course→lesson a review thread resolves from ITS lesson again', () => {
+  const { state, course, a, b } = seed()
+  state.focus = { lessonId: a }
+  setCourseThreadScope(state, course.id, 'course')
+  // lesson B's review thread + lesson A's chat thread share the course group
+  bindLessonThread(state, b, 'rev-b', '复习：乙课')
+  openReviewRound(state, b, 'rev-b', new Date('2026-12-04T10:00:00Z'))
+  bindLessonThread(state, a, 'chat-a', '甲课开讲')
+  // pre-flip: the review thread resolves through the course group
+  assert.ok(state.lessonThreads[`course:${course.id}`]?.threads.some(t => t.id === 'rev-b'))
+  setCourseThreadScope(state, course.id, 'lesson')
+  assert.equal(state.lessonThreads['course:' + course.id], undefined, 'no stranded sediment')
+  const bGroup = state.lessonThreads[b]
+  assert.ok(bGroup?.threads.some(t => t.id === 'rev-b'), 'the review thread lives under lesson B now')
+  assert.equal(bGroup?.threads.find(t => t.id === 'rev-b')?.reviewState?.lessonId, b, 'reviewState rode along')
+  assert.ok(state.lessonThreads[a]?.threads.some(t => t.id === 'chat-a'), 'the chat thread stays with its own lesson')
+  assert.ok(state.lessonThreads[a]!.threads.every(t => t.id !== 'rev-b'), 'A\'s group carries no foreign thread')
+})
+
+test('re-home merges into an existing lesson group without losing either side', () => {
+  const { state, course, a } = seed()
+  // lesson A has pre-course-scope sediment of its own
+  bindLessonThread(state, a, 'legacy-a', '旧课线')
+  setCourseThreadScope(state, course.id, 'course')
+  bindLessonThread(state, a, 'course-a', '课程档线') // course group
+  setCourseThreadScope(state, course.id, 'lesson')
+  const ids = state.lessonThreads[a]?.threads.map(t => t.id) ?? []
+  assert.deepEqual([...ids].sort(), ['course-a', 'legacy-a'], 'both sides survived the merge, deduped by id')
+  assert.equal(state.lessonThreads[a]?.active, 'course-a', 'the pointer sits on the freshest live thread')
+  assert.equal(state.lessonSessions[a], 'course-a', 'the mirror resolves inside the merged group')
+})
+
+test('re-home re-points a mirror naming a thread that now lives under another lesson', () => {
+  const { state, course, a, b } = seed()
+  setCourseThreadScope(state, course.id, 'course')
+  bindLessonThread(state, b, 's-b', '乙课线')
+  bindLessonThread(state, a, 's-a', '甲课线')
+  // lesson A's mirror drifts onto B's thread (legal under course scope)
+  state.lessonSessions[a] = 's-b'
+  setCourseThreadScope(state, course.id, 'lesson')
+  // s-b is B's now — A's mirror must re-point into A's own group or drop
+  const aGroup = state.lessonThreads[a]
+  const mirror = state.lessonSessions[a]
+  assert.ok(mirror === undefined || aGroup?.threads.some(t => t.id === mirror), 'A\'s mirror resolves inside A\'s own group')
+  assert.equal(state.lessonSessions[b], 's-b', 'B\'s own mirror still resolves')
 })

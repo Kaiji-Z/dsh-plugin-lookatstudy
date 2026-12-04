@@ -9,12 +9,11 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { studyTools } from '../src/tools.ts'
 import { emptyState, type LearningState } from '../src/state.ts'
 import { setHttpsGetOverride } from '../src/vendor/repo-fetcher.ts'
-
-const exec = { signal: new AbortController().signal } as unknown as ToolRunContext
+import { runTool as run } from './helpers.ts'
 
 const README = [
   '# Translated Course',
@@ -45,12 +44,6 @@ function makeTools(fetchImpl: typeof fetch): { byName: Map<string, ToolDefinitio
   const state = emptyState()
   const tools = studyTools({ get: () => state, save: () => {} }, { fetch: fetchImpl })
   return { byName: new Map(tools.map(t => [t.name, t])), state }
-}
-
-async function run(map: Map<string, ToolDefinition>, name: string, args: Record<string, unknown>): Promise<any> {
-  const tool = map.get(name)
-  assert.ok(tool, `tool ${name} registered`)
-  return tool.execute(args, exec)
 }
 
 test('github import: README translation links surface in the brief; apply pulls the zh-cn mirror by interface language', async () => {

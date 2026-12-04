@@ -245,12 +245,12 @@ export function snapshotSectionText(state: LearningState): string {
 }
 
 /** Structural slice of the dsh tool registry (testable without a host). */
-export interface SurfaceRegistry {
+interface SurfaceRegistry {
   register(definition: ToolDefinition): () => void
 }
 
 /** The registration state machine handed back by {@link createStudySurface}. */
-export interface StudySurface {
+interface StudySurface {
   /** Bring the registry in line with `store.get().active`. */
   sync(): void
   /** Unregister everything regardless of the flag (plugin teardown). */

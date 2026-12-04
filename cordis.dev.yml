@@ -1,7 +1,8 @@
-# Dev overlay for local iteration (pnpm dsh web --patch ./lookatstudy-plugin/cordis.dev.yml).
-# On Windows the module specifier must be a file:// URL (Node ESM requirement):
-# bare 'D:/...' paths fail with ERR_UNSUPPORTED_ESM_URL_SCHEME (protocol 'd:').
-# Real path on this machine is D:\... (C:\Users\kaiji\... maps onto it).
+# Dev overlay for local iteration (pnpm dsh web --patch ../dsh-plugin-lookatstudy/cordis.dev.yml,
+# run from the harness checkout). On Windows the module specifier must be a
+# file:// URL (Node ESM requirement): bare 'D:/...' paths fail with
+# ERR_UNSUPPORTED_ESM_URL_SCHEME (protocol 'd:'). Real path on this machine is
+# D:\... (C:\Users\kaiji\... maps onto it — one directory junction).
 - insert:
     - id: lookatstudy
-      name: 'file:///D:/Users/kaiji/vibecodingKJ/projects/deepseek-harness/lookatstudy-plugin/src/index.ts'
+      name: 'file:///D:/Users/kaiji/vibecodingKJ/projects/dsh-plugin-lookatstudy/src/index.ts'

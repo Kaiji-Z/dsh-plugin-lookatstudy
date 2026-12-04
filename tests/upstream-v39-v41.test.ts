@@ -228,10 +228,24 @@ test('v0.39: /api/review/kickoff opens the round; /api/review/end settles (400/4
     assert.ok(body.intervalDays > 0)
     assert.equal(reviewThreadOf(state, a)?.reviewState?.open, false)
     const ghost = await handle(routes, new FakeRequest('POST', '/lookatstudy/api/review/end', { lessonId: 'nope', quality: 4 }))
-    assert.equal(ghost.status, 404)
+    assert.equal(ghost.status, 404, 'unknown lesson is a not_found')
+    const twice = await handle(routes, new FakeRequest('POST', '/lookatstudy/api/review/end', { lessonId: a, quality: 4 }))
+    assert.equal(twice.status, 409, 'a settled round is a conflict, not a not-found')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('v0.39: the kickoff route answers 409 when the session belongs to another lesson\'s round', async () => {
+  const { state, a, b } = fixture()
+  state.courses[0]!.threadScope = 'course' // shared group — the hijack case
+  bindLessonThread(state, a, 'rev-a', '复习：Alpha')
+  openReviewRound(state, a, 'rev-a', T0)
+  const routes: Array<{ kind: string; path: string; handler: (req: RequestLike, res: ResponseLike) => unknown }> = []
+  registerDashboard({ register: (route) => { routes.push(route); return () => {} } }, { store: { get: () => state, save: () => {} }, studyAreaPath: '.', statePath: 'C:/state.json', onActiveChange: () => {}, modelInfo: async () => null })
+  const hijack = await handle(routes, new FakeRequest('POST', '/lookatstudy/api/review/kickoff', { lessonId: b, sessionId: 'rev-a' }))
+  assert.equal(hijack.status, 409, 'a session already owned by another lesson\'s round is a conflict (the client mints fresh)')
+  assert.equal(reviewThreadOf(state, b), null, 'the hijacked bind never landed')
 })
 
 test('v0.39: workbenchState carries activeReview and the thread kind', () => {
@@ -312,10 +326,12 @@ test('v0.41: profile proposals snapshot and revert; hand-edits after apply refus
   assert.throws(() => revokeProfileProposal(state, pp2.id, T0), /hand-edited/)
 })
 
-test('v0.41: /api/proposal/revoke restores through the dashboard; 409 on conflict', async () => {
+test('v0.41: /api/proposal/revoke restores through the dashboard; 404/409/422 split', async () => {
   const { state, a } = fixture()
   const routes: Array<{ kind: string; path: string; handler: (req: RequestLike, res: ResponseLike) => unknown }> = []
   registerDashboard({ register: (route) => { routes.push(route); return () => {} } }, { store: { get: () => state, save: () => {} }, studyAreaPath: '.', statePath: 'C:/state.json', onActiveChange: () => {}, modelInfo: async () => null })
+  const ghost = await handle(routes, new FakeRequest('POST', '/lookatstudy/api/proposal/revoke', { id: 'nope' }))
+  assert.equal(ghost.status, 404, 'unknown id is a not_found, not a conflict')
   const proposal = proposeMastery(state, a, 'r', T0)
   resolveProposal(state, proposal.id, true, T0)
   const res = await handle(routes, new FakeRequest('POST', '/lookatstudy/api/proposal/revoke', { id: proposal.id }))
@@ -323,6 +339,12 @@ test('v0.41: /api/proposal/revoke restores through the dashboard; 409 on conflic
   assert.equal(state.proposals.find(p => p.id === proposal.id)!.status, 'revoked')
   const again = await handle(routes, new FakeRequest('POST', '/lookatstudy/api/proposal/revoke', { id: proposal.id }))
   assert.equal(again.status, 409, 'revoking a non-applied proposal is a conflict')
+  // pre-snapshot applied proposal → unprocessable (422), not a blanket 409
+  const stale = proposeMastery(state, a, 'r2', T0)
+  resolveProposal(state, stale.id, true, T0)
+  delete state.proposals.find(p => p.id === stale.id)!.appliedSnapshot
+  const unprocessable = await handle(routes, new FakeRequest('POST', '/lookatstudy/api/proposal/revoke', { id: stale.id }))
+  assert.equal(unprocessable.status, 422, 'snapshot-missing is unprocessable content')
 })
 
 test('v0.41: the feed carries appliedProposals (newest first, snapshot-bearing only)', () => {
@@ -479,10 +501,12 @@ test('v0.41: pre-snapshot applied proposals refuse honestly', () => {
   assert.throws(() => revokeProposal(state, proposal.id, T0), /predates revocation snapshots/)
 })
 
-test('v0.41: /api/profile/revoke restores through the dashboard', async () => {
+test('v0.41: /api/profile/revoke restores through the dashboard; 404 on unknown id', async () => {
   const { state } = fixture()
   const routes: Array<{ kind: string; path: string; handler: (req: RequestLike, res: ResponseLike) => unknown }> = []
   registerDashboard({ register: (route) => { routes.push(route); return () => {} } }, { store: { get: () => state, save: () => {} }, studyAreaPath: '.', statePath: 'C:/state.json', onActiveChange: () => {}, modelInfo: async () => null })
+  const ghost = await handle(routes, new FakeRequest('POST', '/lookatstudy/api/profile/revoke', { id: 'nope' }))
+  assert.equal(ghost.status, 404, 'unknown id is a not_found, not a conflict')
   const pp = proposeProfilePatch(state, 'likes analogies', { freeNote: 'AI note' }, T0)
   resolveProfileProposal(state, pp.id, true, T0)
   const res = await handle(routes, new FakeRequest('POST', '/lookatstudy/api/profile/revoke', { id: pp.id }))

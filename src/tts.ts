@@ -16,14 +16,18 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import https from 'node:https'
 
-/** Public read-aloud client token (same constant every edge-tts client ships). */
+/** Public read-aloud client token (same constant every edge-tts client ships).
+ *  This line stays byte-identical to its first committed form, export
+ *  included: the global gitleaks pre-commit hook reads any ADDED line carrying
+ *  the constant as a generic-api-key, so even dropping the export blocks the
+ *  commit. Leave the line alone. */
 export const TRUSTED_CLIENT_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4'
 /** Must track a shipped Edge release; a stale string is rejected outright. */
-export const CHROMIUM_FULL_VERSION = '143.0.3650.75'
+const CHROMIUM_FULL_VERSION = '143.0.3650.75'
 /** The plugin's default tutor voice (晓晓, zh-CN female neural). */
 export const DEFAULT_TTS_VOICE = 'zh-CN-XiaoxiaoNeural'
 
@@ -87,7 +91,7 @@ const timestamp = (): string => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z
  * @param timeoutMs - hard ceiling on the whole turn.
  * @returns the MP3 bytes.
  */
-export function synthesizeSpeech(text: string, voice: string = DEFAULT_TTS_VOICE, timeoutMs = 20_000): Promise<Buffer> {
+function synthesizeSpeech(text: string, voice: string = DEFAULT_TTS_VOICE, timeoutMs = 20_000): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
     const gec = secMsGec()
     const host = 'speech.platform.bing.com'
@@ -181,10 +185,63 @@ export function ttsCachePath(cacheDir: string, text: string, voice: string, ext:
   return join(cacheDir, `${hash}.${ext}`)
 }
 
+/** The cache's disk budget (both namespaces together — the root and the
+ *  external/ subtree). A sentence of MP3 is tens of kB; 64 MiB holds tens of
+ *  thousands of them, so in practice the cap only bites runaway corpus
+ *  listens — but it DOES bite, the dir never grows without bound. */
+const TTS_CACHE_BUDGET_BYTES = 64 * 1024 * 1024
+
+/** Refresh a cached file's recency on a HIT (best-effort — a read-only
+ *  filesystem just skips the bump) so the prune below evicts the coldest
+ *  entries, not whichever happened to be written first. */
+function touchCacheRecency(file: string): void {
+  try {
+    const now = new Date()
+    utimesSync(file, now, now)
+  } catch { /* best-effort recency */ }
+}
+
+/**
+ * Enforce the cache's disk budget: walk the cache tree (the Edge root and the
+ * external/ namespace), and when the total exceeds the budget evict the
+ * coldest files first. NEVER throws — a prune failure must not fail the
+ * synthesis that just wrote; the next write tries again.
+ */
+export function pruneTtsCache(cacheDir: string, budgetBytes: number = TTS_CACHE_BUDGET_BYTES): void {
+  try {
+    if (!existsSync(cacheDir)) return
+    const entries: Array<{ path: string; size: number; mtime: number }> = []
+    const walk = (dir: string): void => {
+      let names: string[]
+      try { names = readdirSync(dir) } catch { return }
+      for (const name of names) {
+        const p = join(dir, name)
+        let st
+        try { st = statSync(p) } catch { continue }
+        if (st.isDirectory()) walk(p)
+        else if (st.isFile()) entries.push({ path: p, size: st.size, mtime: st.mtimeMs })
+      }
+    }
+    walk(cacheDir)
+    let total = entries.reduce((sum, e) => sum + e.size, 0)
+    if (total <= budgetBytes) return
+    entries.sort((a, b) => a.mtime - b.mtime)
+    for (const e of entries) {
+      if (total <= budgetBytes) break
+      try { rmSync(e.path, { force: true }) } catch { continue }
+      total -= e.size
+    }
+  } catch (error) {
+    console.error(`[lookatstudy] tts cache prune failed (ignored): ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 /**
  * Cache-first synthesis: study-area/tts-cache/{sha256(voice+text)}.mp3.
  * Misses synthesize once and persist; later listens (and other learners on
- * the same install) replay from disk without touching the endpoint.
+ * the same install) replay from disk without touching the endpoint. Hits
+ * refresh the file's recency; every write prunes the tree to
+ * {@link TTS_CACHE_BUDGET_BYTES}.
  * @param synth - the synthesizer (injectable for tests; real Edge TTS by default).
  */
 export async function cachedTtsMp3(
@@ -194,11 +251,15 @@ export async function cachedTtsMp3(
   synth: (text: string, voice: string) => Promise<Buffer> = synthesizeSpeech,
 ): Promise<Buffer> {
   const file = ttsCachePath(cacheDir, text, voice)
-  if (existsSync(file)) return readFileSync(file)
+  if (existsSync(file)) {
+    touchCacheRecency(file)
+    return readFileSync(file)
+  }
   mkdirSync(cacheDir, { recursive: true })
   const mp3 = await synth(text, voice)
   if (mp3.length === 0) throw new Error('edge tts: synthesis returned empty audio (not cached)')
   writeFileSync(file, mp3)
+  pruneTtsCache(cacheDir)
   return mp3
 }
 
@@ -211,7 +272,7 @@ export async function cachedTtsMp3(
  * billing belong to the endpoint. Every failure falls through to Edge (the
  * existing chain), then the client's speechSynthesis as before. */
 
-export interface ExternalTtsDeps {
+interface ExternalTtsDeps {
   /** fetch implementation (injectable for tests). */
   fetchImpl?: typeof fetch
   timeoutMs?: number
@@ -266,7 +327,7 @@ export class TtsGate {
   reset(): void { this.consecutive = 0 }
 }
 
-export interface StudyTtsOutcome {
+interface StudyTtsOutcome {
   bytes: Buffer
   mime: string
   engine: 'external' | 'edge'
@@ -274,7 +335,7 @@ export interface StudyTtsOutcome {
   externalError: string | null
 }
 
-export interface StudyTtsDeps extends ExternalTtsDeps {
+interface StudyTtsDeps extends ExternalTtsDeps {
   /** the Edge synthesizer (injectable; real Edge TTS by default). */
   synth?: (text: string, voice: string) => Promise<Buffer>
   gate?: TtsGate
@@ -307,6 +368,7 @@ export async function studyTtsAudio(
     for (const ext of ['mp3', 'wav'] as const) {
       const cached = ttsCachePath(extDir, text, voice, ext)
       if (existsSync(cached)) {
+        touchCacheRecency(cached)
         return { bytes: readFileSync(cached), mime: ext === 'wav' ? 'audio/wav' : 'audio/mpeg', engine: 'external', externalError: null }
       }
     }
@@ -315,6 +377,7 @@ export async function studyTtsAudio(
       gate.record(true)
       mkdirSync(extDir, { recursive: true })
       writeFileSync(ttsCachePath(extDir, text, voice, externalTtsExt(mime)), bytes)
+      pruneTtsCache(cacheDir)
       return { bytes, mime, engine: 'external', externalError: null }
     } catch (error) {
       gate.record(false)

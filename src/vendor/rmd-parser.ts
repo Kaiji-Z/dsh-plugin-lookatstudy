@@ -1,5 +1,8 @@
 // Vendored from LookatStudy src/main/services/pure/rmd-parser.ts (MIT License, https://github.com/Kaiji-Z/LookatStudy).
-// Unmodified except this provenance header. PDF/PPTX branches resolve unavailable optional libs and are skipped per upstream try/catch.
+// One plugin-side patch (2026-12 audit, marked 本地补丁 at the site): the YAML front-matter strip
+// tolerates CRLF — a Windows-authored .Rmd begins with ---\r\n, the upstream pattern never matched,
+// and the whole front matter leaked into the lesson body. Otherwise unmodified. PDF/PPTX branches
+// resolve unavailable optional libs and are skipped per upstream try/catch.
 /**
  * R Markdown (.Rmd) → Markdown 转换器。
  *
@@ -26,7 +29,9 @@ export function parseRmd(rmdText: string): ParsedRmd {
   let result = rmdText;
 
   // 1. 剥 YAML front matter(文件开头的 ---\n...\n---)
-  result = result.replace(/^---\n[\s\S]*?\n---\n*/, "");
+  // 本地补丁:\r? 兼容 CRLF——Windows 作者的 .Rmd 以 ---\r\n 开头,原式
+  // 匹配不上,front matter 整段泄漏进课时正文(兄弟模块均归一 CRLF)。
+  result = result.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n*/, "");
 
   // 2. 代码块归一化: ```{r chunk-name, echo=FALSE} → ```r
   // 匹配 ```{lang ...} 形式(Pandoc / knitr chunk 语法)

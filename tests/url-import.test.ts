@@ -8,26 +8,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { deflateSync } from 'node:zlib'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { studyTools } from '../src/tools.ts'
 import { emptyState, type LearningState } from '../src/state.ts'
 import { setHttpsGetOverride } from '../src/vendor/repo-fetcher.ts'
 import { normalizeUrlIdentity } from '../src/vendor/url-route.ts'
 import { importCourse } from '../src/state.ts'
 import { parseMarkdownToCourse } from '../src/vendor/markdown-course.ts'
-
-const exec = { signal: new AbortController().signal } as unknown as ToolRunContext
+import { runTool as run } from './helpers.ts'
 
 function setup(fetchImpl?: typeof globalThis.fetch): { byName: Map<string, ToolDefinition>; state: LearningState } {
   const state = emptyState()
   const tools = studyTools({ get: () => state, save: () => {} }, fetchImpl ? { fetch: fetchImpl } : {})
   return { byName: new Map(tools.map(t => [t.name, t])), state }
-}
-
-async function run(map: Map<string, ToolDefinition>, name: string, args: Record<string, unknown> ): Promise<any> {
-  const tool = map.get(name)
-  assert.ok(tool, `tool ${name} registered`)
-  return tool.execute(args, exec)
 }
 
 const enc = new TextEncoder()

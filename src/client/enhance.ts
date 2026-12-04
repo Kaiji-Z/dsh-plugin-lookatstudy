@@ -31,7 +31,7 @@ type KatexLike = { renderToString(tex: string, opts: Record<string, unknown>): s
 type ShikiLike = { codeToHtml(code: string, opts: Record<string, unknown>): Promise<string> }
 type MermaidLike = { registerLayoutLoaders(l: unknown): void; initialize(cfg: Record<string, unknown>): void; render(id: string, code: string): Promise<{ svg: string }> }
 
-export interface EnhanceDeps {
+interface EnhanceDeps {
   loadKatex?: () => Promise<KatexLike>
   loadShiki?: () => Promise<ShikiLike>
   loadMermaid?: () => Promise<MermaidLike>
@@ -187,7 +187,7 @@ function findMathSpan(text: string): { before: string; tex: string; after: strin
 }
 
 /** KaTeX every $..$ / $$..$$ in the container; degrades to plain text on any failure. */
-export async function enhanceMath(container: HTMLElement): Promise<number> {
+async function enhanceMath(container: HTMLElement): Promise<number> {
   let katex: KatexLike
   try { katex = await (deps.loadKatex ?? defaultLoadKatex)() } catch { return 0 }
   let replaced = 0
@@ -256,7 +256,7 @@ export function attachCodeHeader(wrap: HTMLElement, lang: string): void {
 }
 
 /** shiki-highlight every fenced code block; unknown langs and failures keep the plain <pre>. */
-export async function enhanceCode(container: HTMLElement): Promise<number> {
+async function enhanceCode(container: HTMLElement): Promise<number> {
   let shiki: ShikiLike
   try { shiki = await (deps.loadShiki ?? defaultLoadShiki)() } catch { return 0 }
   let replaced = 0

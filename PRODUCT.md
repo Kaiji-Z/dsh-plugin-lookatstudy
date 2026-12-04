@@ -10,7 +10,7 @@ Developers and lifelong learners already living inside DeepSeek Harness (dsh), a
 
 ## Product Purpose
 
-dsh-plugin-lookatstudy turns any markdown/GitHub learning repo into a guided course inside the harness: a 学习 (Study) conversation tab in three columns (课程 skill tree | 导师 tutor | 黑板 blackboard), gated skill-tree progression, BKT mastery tracking, SM-2 spaced review, and a tutor persona that designs the course structure at import. Success = a learner opens dsh, clicks 开始学习, and finishes a 5-minute lesson without leaving their tool.
+dsh-plugin-lookatstudy turns any markdown/GitHub learning repo into a guided course inside the harness: a 学习 (Study) sidebar-entry panel in three columns (课程 skill tree | 导师 tutor | 黑板 blackboard), gated skill-tree progression, BKT mastery tracking, SM-2 spaced review, and a tutor persona that designs the course structure at import. Success = a learner opens dsh, clicks 开始学习, and finishes a 5-minute lesson without leaving their tool.
 
 ## Brand Personality
 
@@ -24,7 +24,7 @@ Restrained study-desk. Calm, encouraging, precise. The tutor persona carries the
 
 ## Design Principles
 
-1. **Host-native, not guest**: read the harness's `--dsw-*` tokens; the tab must look like dsh grew it, not like a skinned iframe.
+1. **Host-native, not guest**: read the harness's `--dsw-*` tokens; the panel must look like dsh grew it, not like a skinned iframe.
 2. **Data earns its pixels**: every glyph on a lesson row (mastery %, 🔁 due, ⚡weak, 😣friction) is actionable learning state, never decoration.
 3. **One decision at a time**: the tutor asks one question per reply; the rail shows one focus; the activation bar is one button.
 4. **Dormant by default, visible when alive**: the plugin sleeps until 开始学习 — the UI must make both states legible without a manual.

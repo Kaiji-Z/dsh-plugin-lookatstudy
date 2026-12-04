@@ -13,7 +13,7 @@ import type { ReactNode } from 'react'
 import { tr } from './locale.ts'
 
 /** Structural slice of ToolCallBlock the views consume. */
-export interface ToolBlockFace {
+interface ToolBlockFace {
   kind?: string
   name?: string
   argsRaw?: string

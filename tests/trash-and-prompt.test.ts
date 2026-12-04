@@ -7,24 +7,17 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { studyTools } from '../src/tools.ts'
 import { snapshotSectionText } from '../src/surface.ts'
 import { emptyState, importCourse, deleteCourse, restoreCourse, bindLessonThread, proposeMastery, setMemory, addNote, type LearningState } from '../src/state.ts'
 import { parseMarkdownToCourse } from '../src/vendor/markdown-course.ts'
-
-const exec = { signal: new AbortController().signal } as unknown as ToolRunContext
+import { runTool as run } from './helpers.ts'
 
 function setup(): { byName: Map<string, ToolDefinition>; state: LearningState } {
   const state = emptyState()
   const tools = studyTools({ get: () => state, save: () => {} }, {})
   return { byName: new Map(tools.map(t => [t.name, t])), state }
-}
-
-async function run(map: Map<string, ToolDefinition>, name: string, args: Record<string, unknown>): Promise<any> {
-  const tool = map.get(name)
-  assert.ok(tool, `tool ${name} registered`)
-  return tool.execute(args, exec)
 }
 
 test('B7: imported titles cannot forge prompt structure in the learner snapshot', () => {

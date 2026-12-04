@@ -11,7 +11,7 @@ import { tr } from './locale.ts'
 import { humanizeSectionTitle, statusTitle } from './views.tsx'
 
 /** The rail lesson projection (a structural slice of StudyData's section lessons). */
-export interface MapLesson {
+interface MapLesson {
   readonly id: string
   readonly title: string
   readonly kind: 'study' | 'practice' | 'exam'

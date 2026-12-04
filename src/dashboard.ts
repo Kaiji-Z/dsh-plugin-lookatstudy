@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
  */
 
 import { renderMarkdown } from './markdown.ts'
-import { coursePackOf, coursePackMarkdown, findCourseForPack, packFileName } from './export-pack.ts'
+import { coursePackOf, coursePackMarkdown, findCourseForPack, packFileName, packJsonFileName, packToParsedCourse, parseCoursePack } from './export-pack.ts'
 import { normalizeMathNotation } from './vendor/math-normalize.ts'
 import { DEFAULT_DAILY_GOAL, levelFromTotalXp } from './vendor/xp.ts'
 import { normalizeSpeechText } from './vendor/speech-text.ts'
@@ -54,6 +54,8 @@ import {
   reviewThreadOf,
   revokeProposal,
   revokeProfileProposal,
+  importCourse,
+  StateOpError,
   type LessonThreadGroup,
 } from './state.ts'
 import { hasProfileContent, parseInterestsInput, isValidMbti, MOTIVE_STAGES, type LearnerProfilePatch, type MotiveStage } from './learner-profile.ts'
@@ -72,10 +74,16 @@ export interface DashboardStore {
  * About row); empty string on any read failure (display degrades, never throws).
  */
 function pluginVersion(): string {
-  try {
-    return String(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version ?? '')
-  } catch { return '' }
+  // Memoized: the installed build's package.json cannot meaningfully change
+  // while the process runs, and this sat on the 3s poll path (including 304s).
+  if (pluginVersionCache === null) {
+    try {
+      pluginVersionCache = String(JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version ?? '')
+    } catch { pluginVersionCache = '' }
+  }
+  return pluginVersionCache
 }
+let pluginVersionCache: string | null = null
 
 /**
  * The external-channel runtime (issue #18): the failure ratchet plus the
@@ -88,7 +96,7 @@ const ttsRuntime: { gate: TtsGate; lastEngine: 'external' | 'edge' | null; lastE
   lastExternalError: null,
 }
 
-export interface DashboardDeps {
+interface DashboardDeps {
   store: DashboardStore
   /** Directory the one-click starter adopts as the study workspace (apply ensures it exists). */
   studyAreaPath: string
@@ -156,7 +164,7 @@ export interface WorkbenchCourse {
 }
 
 /** The focus lesson's 讲解 view. */
-export interface WorkbenchLesson {
+interface WorkbenchLesson {
   lessonId: string
   courseTitle: string
   sectionTitle: string
@@ -215,7 +223,7 @@ export interface WorkbenchState {
    *  under 0.23.0 course scope — derive via threadOwnerKey) → { active,
    *  threads[] } with first-message titles; drives the per-lesson switcher
    *  and review routing. */
-  lessonThreads: Record<string, { active: string | null; threads: Array<{ id: string; title: string; createdAt: string; lastAt: string; status?: 'active' | 'archived'; kind?: 'chat' | 'review'; touchedLessons?: string[] }> }>
+  lessonThreads: Record<string, { active: string | null; threads: Array<{ id: string; title: string; createdAt: string; lastAt: string; status?: 'active' | 'archived'; kind?: 'chat' | 'review'; touchedLessons?: string[]; reviewState?: { lessonId: string; open?: boolean; lastOutcome?: { quality: number; intervalDays: number; nextDueAt: string; weakPoints: string[] } } }> }>
   /** Upstream v0.39 review sessions: the FOCUS lesson's review thread state —
    *  null when the focus owns no review thread; drives the fallback self-rate
    *  strip (round open) and the outcome strip (round settled). */
@@ -255,7 +263,9 @@ export interface WorkbenchState {
 export function workbenchState(state: LearningState, now: Date): WorkbenchState {
   const historyBudget = state.historyBudget === true
   const focusId = state.focus?.lessonId ?? null
-  const dueIds = new Set(dueReviews(state, undefined, now).map(d => d.lessonId))
+  // one walk for both consumers (the rail's dueIds set and the feed's due list)
+  const due = dueReviews(state, undefined, now)
+  const dueIds = new Set(due.map(d => d.lessonId))
   const courses: WorkbenchCourse[] = state.courses.map((course) => {
     const lessons = course.sections.flatMap(s => s.lessons)
     const answered = lessons.filter(l => l.mastery !== null)
@@ -341,7 +351,6 @@ export function workbenchState(state: LearningState, now: Date): WorkbenchState 
       lesson = null
     }
   }
-  const due = dueReviews(state, undefined, now)
   return {
     active: state.active,
     mode: state.mode,
@@ -480,6 +489,20 @@ function requestPassesGate(req: RequestLike): boolean {
 
 function sendJson(res: ResponseLike, status: number, value: unknown): void {
   res.writeHead(status, JSON_HEADERS).end(JSON.stringify(value))
+}
+
+/**
+ * Answer a thrown state-operation failure with its OWN status — not_found 404,
+ * conflict 409, unprocessable 422 — instead of one blanket code for four
+ * different failure classes. Anything else (an invariant violation) is honest
+ * 500; the client only surfaces the message text either way.
+ */
+function sendStateOpError(res: ResponseLike, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error)
+  const status = error instanceof StateOpError
+    ? error.reason === 'not_found' ? 404 : error.reason === 'conflict' ? 409 : 422
+    : 500
+  sendJson(res, status, { ok: false, error: message })
 }
 
 /**
@@ -751,7 +774,7 @@ export function registerDashboard(webServer: RouteRegistry, deps: DashboardDeps)
           deps.store.save()
           sendJson(res, 200, { ok: true })
         } catch (error) {
-          sendJson(res, 404, { ok: false, error: error instanceof Error ? error.message : String(error) })
+          sendStateOpError(res, error)
         }
         return
       }
@@ -779,7 +802,7 @@ export function registerDashboard(webServer: RouteRegistry, deps: DashboardDeps)
             nextDue: receipt.nextDue === null ? null : { lessonId: receipt.nextDue.lessonId, lessonTitle: receipt.nextDue.lessonTitle },
           })
         } catch (error) {
-          sendJson(res, 404, { ok: false, error: error instanceof Error ? error.message : String(error) })
+          sendStateOpError(res, error)
         }
         return
       }
@@ -797,7 +820,7 @@ export function registerDashboard(webServer: RouteRegistry, deps: DashboardDeps)
           deps.store.save()
           sendJson(res, 200, { ok: true })
         } catch (error) {
-          sendJson(res, 409, { ok: false, error: error instanceof Error ? error.message : String(error) })
+          sendStateOpError(res, error)
         }
         return
       }
@@ -813,7 +836,7 @@ export function registerDashboard(webServer: RouteRegistry, deps: DashboardDeps)
           deps.store.save()
           sendJson(res, 200, { ok: true })
         } catch (error) {
-          sendJson(res, 409, { ok: false, error: error instanceof Error ? error.message : String(error) })
+          sendStateOpError(res, error)
         }
         return
       }
@@ -1106,7 +1129,32 @@ export function registerDashboard(webServer: RouteRegistry, deps: DashboardDeps)
           sendJson(res, 404, { ok: false, error: `unknown courseId: ${JSON.stringify(courseId)}` })
           return
         }
-        sendJson(res, 200, { ok: true, fileName: packFileName(course), markdown: coursePackMarkdown(course), pack: coursePackOf(course) })
+        sendJson(res, 200, { ok: true, fileName: packFileName(course), jsonFileName: packJsonFileName(course), markdown: coursePackMarkdown(course), pack: coursePackOf(course) })
+        return
+      }
+      // course-pack IMPORT: the JSON pack's deterministic round trip — zero
+      // LLM, instant, idempotent (the markdown-source title contract: same
+      // title = the same course, updates need delete first). The pack FILE
+      // takes this path; pasted markdown keeps the tutor's md tab.
+      if (req.method === 'POST' && pathname === '/lookatstudy/api/pack-import') {
+        const body = await readJsonBodySafe(req, res, 28 * 1024 * 1024)
+        if (body === undefined) return
+        const pack = parseCoursePack(body)
+        if (pack === null) {
+          sendJson(res, 400, { ok: false, error: 'not a lookatstudy-course-pack (kind/version 1/course.sections expected)' })
+          return
+        }
+        const course = importCourse(deps.store.get(), packToParsedCourse(pack), 'markdown', 'course-pack', pack.course.languageTarget)
+        const firstStudy = course.sections.flatMap(s => s.lessons).find(l => l.kind !== 'exam')
+        deps.store.save()
+        sendJson(res, 200, {
+          ok: true,
+          courseId: course.id,
+          title: course.title,
+          sections: course.sections.length,
+          lessons: course.sections.reduce((n, s) => n + s.lessons.filter(l => l.kind !== 'exam').length, 0),
+          firstLessonId: firstStudy?.id ?? null,
+        })
         return
       }
       if (req.method === 'POST' && pathname === '/lookatstudy/api/tts') {

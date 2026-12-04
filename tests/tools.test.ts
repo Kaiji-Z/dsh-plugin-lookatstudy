@@ -9,11 +9,12 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { markHumanGraded } from '../src/state.ts'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { markHumanGraded, openReviewRound } from '../src/state.ts'
 import { studyTools } from '../src/tools.ts'
 import { emptyState, type LearningState } from '../src/state.ts'
 import { setHttpsGetOverride } from '../src/vendor/repo-fetcher.ts'
+import { runTool as run } from './helpers.ts'
 
 const COURSE_MD = [
   '# Tool Fixture',
@@ -33,14 +34,6 @@ function setup(fetchImpl?: typeof globalThis.fetch): { byName: Map<string, ToolD
     { answerRate: { limit: 1000, windowMs: 60_000 }, ...(fetchImpl !== undefined ? { fetch: fetchImpl } : {}) })
   const byName = new Map(tools.map(t => [t.name, t]))
   return { byName, state, saves: () => saves }
-}
-
-const exec = { signal: new AbortController().signal } as unknown as ToolRunContext
-
-async function run(map: Map<string, ToolDefinition>, name: string, args: Record<string, unknown> = {}): Promise<any> {
-  const tool = map.get(name)
-  assert.ok(tool, `tool ${name} registered`)
-  return tool.execute(args, exec)
 }
 
 test('the full study loop works through the tools', async () => {
@@ -285,6 +278,14 @@ test('every tool output conforms to its declared output schema (the real tool-ca
     const examId = map.tree.flatMap(s => s.lessons).find(l => l.kind === 'exam')?.id
     if (examId !== undefined) scenarios.push(['study_exam_result', { lessonId: examId, correct: 4, total: 5 }])
   }
+  // study_end_review_session's ended + rejected arms (v0.39 close-out): the
+  // optional nextDue fields must be ABSENT when no lesson is due, not
+  // present-but-undefined (the conformance gate types present keys). The
+  // second call hits the double-settle refusal → its rejected shape validates
+  // too.
+  openReviewRound(state, lessonId, 'sess-conform-review', new Date())
+  scenarios.push(['study_end_review_session', { lessonId, quality: 4, summary: 'recap done' }])
+  scenarios.push(['study_end_review_session', { lessonId, quality: 3, summary: 'again' }])
   // study_import_url's article route through a stubbed page fetch — its
   // design_required output must satisfy the shared design-or-imported schema.
   {
@@ -674,7 +675,9 @@ test('the design protocol covers folder imports: scan → brief → apply, fully
     assert.equal(saves, 1)
     const course = state.courses[0]!
     assert.equal(course.source, 'folder')
-    assert.equal(course.sourceRef, dir)
+    // identity is the canonical forward-slash form (github/url routes
+    // canonicalize their refs the same way — `C:\docs` and `C:/docs` are one)
+    assert.equal(course.sourceRef, dir.replaceAll('\\', '/'))
     assert.ok(course.sections[0]!.lessons[0]!.body.includes('preface'), 'local content is sliced by anchor')
     assert.equal(course.sections[1]!.lessons[0]!.kind, 'practice')
 

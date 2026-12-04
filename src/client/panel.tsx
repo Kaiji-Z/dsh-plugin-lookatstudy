@@ -78,6 +78,20 @@ function toastIcon(severity: ToastSeverity): ReactNode {
   return null
 }
 
+/** The two read-aloud controllers (chat rows' and the notebook's) live in
+ *  separate component subtrees and stopped only themselves — a chat-row play
+ *  and a lesson read could run concurrently (overlapping Edge fetches, two
+ *  audio streams). One registry: each side registers its stopper, stops the
+ *  others before starting, and a focus-lesson change stops every surface. */
+const readStopRegistry = new Map<string, () => void>()
+function registerReadStop(id: string, stop: () => void): () => void {
+  readStopRegistry.set(id, stop)
+  return () => { if (readStopRegistry.get(id) === stop) readStopRegistry.delete(id) }
+}
+function stopOtherReads(self: string): void {
+  for (const [id, stop] of readStopRegistry) if (id !== self) stop()
+}
+
 /** C6: locate a note's quote in the prose — wrap, flash, scroll into view. */
 function locateNoteQuote(quote: string, prose: HTMLElement | null): void {
   if (prose === null || quote.trim() === '') return
@@ -98,7 +112,6 @@ function locateNoteQuote(quote: string, prose: HTMLElement | null): void {
   }
 }
 
-/** C8: the most recent decided proposal's badge payload (render order preserved). */
 /** Upstream v0.37 boundary card: lessons whose card the learner dismissed
  *  (persisted so a remount does not re-nag about an already-mastered lesson). */
 const BOUNDARY_DISMISS_KEY = 'lks-boundary-dismissed'
@@ -125,7 +138,7 @@ function titleMatches(title: string, query: string): boolean {
 
 /** The panel's send: text plus (issue #11) an optional thread title and a
  * optional target lesson (review routing into another lesson's group). */
-export type PanelSend = (text: string, threadTitle?: string, targetLessonId?: string) => void
+type PanelSend = (text: string, threadTitle?: string, targetLessonId?: string) => void
 
 /**
  * Whether the host session list actually knows a bound thread id. A restart
@@ -335,7 +348,7 @@ export function studyPanelView(ctx: ClientContext): () => ReactNode {
 type StudyData = ReturnType<typeof useStudy>['data']
 
 function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
-  const { data, activate, setMode, setFocus, searchLessons, deleteCourse, deleteNote, bindLessonSession, lessonThreadOp, setCourseScope, uploadAttachment, setInterfaceLang, reviewKickoff, endReview, revokeProposal, revokeProfileProposal, addUserNote } = useStudy()
+  const { data, activate, setMode, setFocus, searchLessons, deleteCourse, importCoursePack, deleteNote, bindLessonSession, lessonThreadOp, setCourseScope, uploadAttachment, setInterfaceLang, reviewKickoff, endReview, revokeProposal, revokeProfileProposal, addUserNote } = useStudy()
 
   // 0.24.0/0.24.1: push the host interface language to the plugin state (the
   // host keeps <html lang> in sync with the active locale) — study_apply_design
@@ -387,9 +400,14 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
   // E7: the panel font scale — three tiers persisted locally (zoom scales the
   // px-fixed panel layout in Chromium without rewriting every font rule).
   const [zoomTier, setZoomTier] = useState<number>(() => {
-    const raw = localStorage.getItem('dsh-plugin-lookatstudy:zoom')
-    const n = raw === null ? NaN : Number(raw)
-    return Number.isFinite(n) ? Math.min(1.1, Math.max(0.9, n)) : 1
+    // Render-path read: the ACCESS itself throws under "block all cookies"
+    // (before any guarded body could run), and no boundary sits above this —
+    // so the initializer carries its own guard.
+    try {
+      const raw = localStorage.getItem('dsh-plugin-lookatstudy:zoom')
+      const n = raw === null ? NaN : Number(raw)
+      return Number.isFinite(n) ? Math.min(1.1, Math.max(0.9, n)) : 1
+    } catch { return 1 }
   })
   const setZoom = (next: number): void => {
     const clamped = Math.min(1.1, Math.max(0.9, Math.round(next * 10) / 10))
@@ -403,8 +421,12 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
   // vars (--lks-rail-w / --lks-chat-w) before paint, then clears the drag's
   // inline widths — same value, no flash, no stale inline overriding later
   // re-solves when the host column narrows.
-  const [railW, setRailW] = useState<number | null>(() => parseStoredWidth(localStorage.getItem('dsh-plugin-lookatstudy:pane-rail'), RAIL_MIN, RAIL_MAX))
-  const [chatW, setChatW] = useState<number | null>(() => parseStoredWidth(localStorage.getItem('dsh-plugin-lookatstudy:pane-chat'), CHAT_HARD_FLOOR, CHAT_MAX))
+  const [railW, setRailW] = useState<number | null>(() => {
+    try { return parseStoredWidth(localStorage.getItem('dsh-plugin-lookatstudy:pane-rail'), RAIL_MIN, RAIL_MAX) } catch { return null }
+  })
+  const [chatW, setChatW] = useState<number | null>(() => {
+    try { return parseStoredWidth(localStorage.getItem('dsh-plugin-lookatstudy:pane-chat'), CHAT_HARD_FLOOR, CHAT_MAX) } catch { return null }
+  })
   const [paneBoxW, setPaneBoxW] = useState(0)
   const bodyEl = useRef<HTMLDivElement | null>(null)
   const rowEl = useRef<HTMLDivElement | null>(null)
@@ -499,6 +521,12 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
   }, [setFocus])
   const onExamSession = useCallback((session: ExamSession): void => { examSessionRef.current = session }, [])
   const [rows, setRows] = useState<ReturnType<typeof feedRows>>([])
+  // A focus-lesson change swaps BOTH read-aloud surfaces' content (the chat
+  // rows rebind to the lesson's thread, the notebook loads the new prose) —
+  // a queue still playing speaks stale text against new content. Stop every
+  // registered surface on the switch.
+  const focusLessonId = data?.focusLessonId ?? null
+  useEffect(() => { for (const stop of readStopRegistry.values()) stop() }, [focusLessonId])
   // E1: the bound session's context pressure (projection face; the meter memo
   // below reads it — declared here, above its consumer, the TDZ trap again).
   const [pressure, setPressure] = useState<{ projectedTokens?: number; contextWindow?: number } | null>(null)
@@ -582,7 +610,7 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
     }
     return null
   }
-  const threadGroupOf = (lessonId: string | null): { active: string | null; threads: ReadonlyArray<{ id: string; title: string; createdAt: string; lastAt: string; status?: 'active' | 'archived'; touchedLessons?: string[] }> } | null => {
+  const threadGroupOf = (lessonId: string | null): { active: string | null; threads: ReadonlyArray<{ id: string; title: string; createdAt: string; lastAt: string; status?: 'active' | 'archived'; kind?: 'review' | 'chat'; touchedLessons?: string[]; reviewState?: { lessonId: string; open?: boolean } }> } | null => {
     const key = threadKeyOf(lessonId)
     return key !== null ? (data?.lessonThreads[key] ?? null) : null
   }
@@ -695,6 +723,7 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
   // labeled char estimate.
   useEffect(() => {
     setPressure(null)
+    setBreakdown(null) // bound-session switch: the old thread's composition must not outlive it
     if (boundId === null) return
     // alpha: scope resolves only for retained generations — hold a transient
     // reference for the effect's lifetime (rc: the closer is a no-op)
@@ -901,14 +930,24 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
         // target — an existing one continues, absence mints a fresh session.
         const ownerKey = threadKeyOf(bindId)
         const group = ownerKey !== null ? data?.lessonThreads[ownerKey] : undefined
+        // the find mirrors reviewThreadOf's discriminator: review threads are
+        // per-lesson even in the shared course-scope group — without the
+        // lessonId check a kickoff under course scope could pick ANOTHER
+        // lesson's review thread (state.ts openReviewRound now refuses the
+        // hijack; minting fresh is the correct outcome here)
         const reviewThreadId = review === true
-          ? group?.threads.find(t => t.kind === 'review' && t.status !== 'archived')?.id ?? null
+          ? group?.threads.find(t => t.kind === 'review' && t.status !== 'archived' && t.reviewState?.lessonId === bindId)?.id ?? null
           : null
         let sessionId = review === true ? reviewThreadId : null
         if (sessionId !== null && !sessionKnown(ctx, sessionId)) sessionId = null
         if (sessionId === null) {
           const fromLocal = review === true ? null : boundSessionOf(bindId)
-          sessionId = fromLocal ?? (threadGroupOf(bindId)?.active ?? data?.lessonSessions[bindId] ?? null)
+          // the mirror fallback only counts when a group still exists AT THIS
+          // lesson's key: after a course→lesson scope flip the old mirror can
+          // name a thread that now lives under another lesson's group —
+          // adopting it minted a duplicate thread-meta row for one host session
+          const mirrored = threadGroupOf(bindId) !== null ? (data?.lessonSessions[bindId] ?? null) : null
+          sessionId = fromLocal ?? (threadGroupOf(bindId)?.active ?? mirrored)
           if (sessionId !== null && !sessionKnown(ctx, sessionId)) sessionId = null
         }
         if (sessionId === null) {
@@ -1091,7 +1130,7 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
       if (next !== null) setNarrowPane(next)
     },
   },
-    createElement(CourseRail, { data, activate, setFocus: (id: string) => { setNextHint(null); return guardedSetFocus(id) }, searchLessons, deleteCourse, send, onReviewKickoff: sendReviewKickoff,
+    createElement(CourseRail, { data, activate, setFocus: (id: string) => { setNextHint(null); return guardedSetFocus(id) }, searchLessons, deleteCourse, importCoursePack, send, onReviewKickoff: sendReviewKickoff,
       // C7: a bubble jump on narrow layout lands the learner on the chat pane.
       onJumped: () => { setNarrowPane('chat') },
       // D6: the bound thread's turn is live → its ball spins on the map.
@@ -1276,15 +1315,22 @@ function CommandPalette({ searchLessons, courses, onClose, onLesson, onCourse, o
   const [lessons, setLessons] = useState<Array<{ lessonId: string; lessonTitle: string; snippet: string }>>([])
   const inputRef = useRef<HTMLInputElement | null>(null)
   useEffect(() => { inputRef.current?.focus() }, [])
+  // `searchLessons` is a fresh bound method per render (data.ts useStudy
+  // re-binds) — keying the debounce on it tore the timer down on every feed
+  // notification and the results never landed while a tutor turn streamed
+  // (the exact 2026-11-11 CourseRail catch; read from a latest-ref AT FIRE
+  // TIME and key the effect on the query alone).
+  const searchRef = useRef(searchLessons)
+  useEffect(() => { searchRef.current = searchLessons })
   useEffect(() => {
     const q = query.trim()
     if (q === '') { setLessons([]); return }
     let disposed = false
     const t = setTimeout(() => {
-      void searchLessons(q).then(rows => { if (!disposed) setLessons(rows.slice(0, 6)) }, () => { /* search degraded */ })
+      void searchRef.current(q).then(rows => { if (!disposed) setLessons(rows.slice(0, 6)) }, () => { /* search degraded */ })
     }, 180)
     return () => { disposed = true; clearTimeout(t) }
-  }, [query, searchLessons])
+  }, [query])
   const q = query.trim().toLowerCase()
   const courseRows = courses.filter(c => q === '' || c.title.toLowerCase().includes(q)).slice(0, 3)
   const actions: Array<{ id: 'review' | 'study'; label: string; run: () => void }> = ([
@@ -1484,12 +1530,14 @@ function paneSwipeBlocked(el: Element): boolean {
 }
 
 /** 左栏:course picker, tree, review box, import. */
-function CourseRail({ data, activate, setFocus, searchLessons, deleteCourse, send, onJumped, streamingLessonId, turnActive, importProgress, stop, paletteBus, sendImport, endImportSession, nextHintLessonId, onReviewKickoff }: {
+function CourseRail({ data, activate, setFocus, searchLessons, deleteCourse, importCoursePack, send, onJumped, streamingLessonId, turnActive, importProgress, stop, paletteBus, sendImport, endImportSession, nextHintLessonId, onReviewKickoff }: {
   data: StudyData
   activate: (active: boolean) => Promise<void>
   setFocus: (id: string) => Promise<void>
   searchLessons: (query: string) => Promise<Array<{ lessonId: string; lessonTitle: string; snippet: string; courseTitle: string }>>
   deleteCourse: (courseId: string) => Promise<void>
+  /** The JSON pack's deterministic import (the pack file tab's .json branch). */
+  importCoursePack: (pack: unknown) => Promise<{ courseId: string; title: string; sections: number; lessons: number; firstLessonId: string | null }>
   send: PanelSend
   /** v0.39: open/continue the target lesson's review session (开始复习). */
   onReviewKickoff: (lessonId: string, lessonTitle: string) => void
@@ -1562,6 +1610,29 @@ function CourseRail({ data, activate, setFocus, searchLessons, deleteCourse, sen
       endImportSession()
       setImportResult({ ok: false, msg: err instanceof Error ? err.message : String(err) })
     })
+  }
+  // The JSON pack's deterministic import: no tutor turn, no import session —
+  // the route applies and lands the learner on the imported course's rail.
+  const importJsonPack = (packText: string, _fileName: string): void => {
+    setImportResult(null)
+    let pack: unknown
+    try {
+      pack = JSON.parse(packText)
+    } catch (err) {
+      setImportResult({ ok: false, msg: tr('import.error', { msg: err instanceof Error ? err.message : String(err) }) })
+      return
+    }
+    importCoursePack(pack)
+      .then((r) => {
+        setImportResult({ ok: true, msg: tr('import.pack.success', { title: r.title, sections: r.sections, lessons: r.lessons }) })
+        if (r.courseId !== '') {
+          setSelectedCourse(r.courseId)
+          setPanel('map')
+        }
+      })
+      .catch((err: unknown) => {
+        setImportResult({ ok: false, msg: tr('import.error', { msg: err instanceof Error ? err.message : String(err) }) })
+      })
   }
   useEffect(() => {
     if (importJob === null || data === null) return
@@ -1701,6 +1772,34 @@ function CourseRail({ data, activate, setFocus, searchLessons, deleteCourse, sen
               })()
             },
           }, createElement(IconDownloadOutline16, { size: 14 })),
+          // the JSON pack's own download: the exact round-trip vehicle (it
+          // carries the language axis the markdown drops), now with a real
+          // import route behind the pack tab
+          createElement('button', {
+            className: 'lks-btn ghost',
+            'data-tooltip': tr('rail.export.json'),
+            'aria-label': tr('rail.export.json'),
+            'data-testid': 'course-export-json',
+            onClick: () => {
+              if (courseId === null) return
+              void (async () => {
+                try {
+                  const r = await fetch(`/lookatstudy/api/course-pack?courseId=${encodeURIComponent(courseId)}`)
+                  const body = await r.json() as { ok: boolean; jsonFileName?: string; pack?: unknown }
+                  if (!r.ok || body.ok !== true || body.pack === undefined) throw new Error(`HTTP ${String(r.status)}`)
+                  const blob = new Blob([JSON.stringify(body.pack, null, 2)], { type: 'application/json;charset=utf-8' })
+                  const a = document.createElement('a')
+                  a.href = URL.createObjectURL(blob)
+                  a.download = body.jsonFileName ?? 'course-pack.json'
+                  a.click()
+                  URL.revokeObjectURL(a.href)
+                  showStudyToast(tr('rail.export.done', { file: a.download }), { severity: 'success' })
+                } catch (err) {
+                  showStudyToast(friendlyError(err, 'action'), { severity: 'error' })
+                }
+              })()
+            },
+          }, createElement(IconBoxOutline16, { size: 14 })),
         ),
         createElement('div', {
           className: `lks14-masteryhair${course.avgMasteryPct === 100 ? ' gold' : ''}`,
@@ -1816,6 +1915,7 @@ function CourseRail({ data, activate, setFocus, searchLessons, deleteCourse, sen
         endImportSession()
         setImportResult({ ok: false, msg: tr('import.cancelled') })
       },
+      onJsonPack: importJsonPack,
     }),
   )
 
@@ -1990,13 +2090,16 @@ interface ImportJob {
  * thread's tool chips, the working row carries a live elapsed counter, the
  * step log auto-scrolls, and cancel stops the turn.
  */
-function ImportPanel({ job, progress, turnActive, result, onStart, onCancel }: {
+function ImportPanel({ job, progress, turnActive, result, onStart, onCancel, onJsonPack }: {
   job: ImportJob | null
   progress: { fetch: { state: string }; apply: { state: string } }
   turnActive: boolean
   result: { ok: boolean; msg: string } | null
   onStart: (label: string, prompt: string) => void
   onCancel: () => void
+  /** A .json pack FILE takes the deterministic route (zero LLM) — the parent
+   *  POSTs it, toasts, and lands on the imported course. */
+  onJsonPack: (packText: string, fileName: string) => void
 }): ReactNode {
   const [tab, setTab] = useState<ImportTab>('url')
   const [open, setOpen] = useState(false)
@@ -2055,14 +2158,12 @@ function ImportPanel({ job, progress, turnActive, result, onStart, onCancel }: {
         ? createElement('div', { className: 'lks14-import-error', 'data-testid': 'import-error' }, tr('import.error', { msg: '' }))
         : null,
       createElement('div', { ref: scrollRef, className: 'lks14-importprog-steps' },
-        rows.length === 0
-          ? createElement('div', { className: 'lks14-importprog-step pending' }, tr('import.progress.starting'))
-          : rows.map((row, i) => createElement('div', {
-            key: i,
-            className: `lks14-importprog-step ${row.state}`,
-            'data-step': String(i + 1),
-            'data-state': row.state,
-          },
+        rows.map((row, i) => createElement('div', {
+          key: i,
+          className: `lks14-importprog-step ${row.state}`,
+          'data-step': String(i + 1),
+          'data-state': row.state,
+        },
             row.state === 'done'
               ? createElement('span', { className: 'lks14-importprog-check', 'aria-hidden': 'true' }, '✓')
               : createElement('span', { className: 'lks14-importprog-dots', 'aria-hidden': 'true' }),
@@ -2130,11 +2231,18 @@ function ImportPanel({ job, progress, turnActive, result, onStart, onCancel }: {
           : createElement('div', { className: 'lks14-importform' },
             createElement('div', { className: 'lks14-hint' }, tr('import.pack.desc')),
             createElement('input', {
-              ref: packRef, type: 'file', accept: '.md,.markdown,.txt', className: 'lks14-importfile',
+              ref: packRef, type: 'file', accept: '.json,.md,.markdown,.txt', className: 'lks14-importfile',
               onChange: (e: { target: HTMLInputElement & { files: FileList | null } }) => {
                 const file = e.target.files?.[0]
                 if (file === undefined || file === null) return
                 void file.text().then(text => {
+                  // a JSON pack imports deterministically (no tutor turn); a
+                  // markdown pack keeps the tutor's parse path — sniff the
+                  // content, not just the suffix (a mislabeled .md file works)
+                  if (/\.json$/i.test(file.name) || text.trimStart().startsWith('{')) {
+                    onJsonPack(text, file.name)
+                    return
+                  }
                   onStart(tr('import.tab.pack'), tr('prompt.import.md', { title: `(课程包「${file.name}」)`, md: text }))
                 })
               },
@@ -2312,11 +2420,15 @@ function ChatPane({ data, lesson, rows, feedAttached, bound, busy, sendError, dr
     if (holder === null) return
     const rect = range.getBoundingClientRect()
     const box = root.getBoundingClientRect()
+    // rect deltas are VISUAL px under the panel's zoom while scrollTop and
+    // the popover's left/top are layout px — divide before mixing (the
+    // paneresize discipline: every rect divides by the panel zoom)
+    const zoom = panelZoomOf(root)
     setChatQuote({
-      x: Math.min(Math.max(rect.left - box.left + rect.width / 2, 90), Math.max(box.width - 90, 90)),
+      x: Math.min(Math.max((rect.left - box.left + rect.width / 2) / zoom, 90), Math.max(box.width / zoom - 90, 90)),
       // absolute children of the scroll container anchor to the CONTENT top,
       // so the visible-top offset rides back up by scrollTop
-      y: Math.max(rect.top - box.top + root.scrollTop - 40, 4),
+      y: Math.max((rect.top - box.top) / zoom + root.scrollTop - 40, 4),
       text,
       msgId: holder.getAttribute('data-msg-id') ?? '',
     })
@@ -2333,7 +2445,15 @@ function ChatPane({ data, lesson, rows, feedAttached, bound, busy, sendError, dr
   const streaming = rows.some(r => r.role === 'streaming')
   useEffect(() => {
     const root = streamEl.current
-    if (root === null || streaming || chatNotes.length === 0) return
+    if (root === null || streaming) return
+    if (chatNotes.length === 0) {
+      // the registry is document-global — a lesson/thread switch into zero
+      // notes must still PRUNE this container's keys, or the previous
+      // thread's ranges (detached Text nodes) stay registered until some
+      // later apply runs
+      applyHighlights(root, [])
+      return
+    }
     const t = setTimeout(() => {
       const byMsg = new Map<string, string[]>()
       for (const n of chatNotes) {
@@ -2391,7 +2511,10 @@ function ChatPane({ data, lesson, rows, feedAttached, bound, busy, sendError, dr
   // 2026-11-11 audit: unmount must STOP playback — ChatPane swaps out for
   // ExamView on an exam-lesson focus, and an orphaned controller kept fetching
   // and playing sentences with no UI left to stop them.
-  useEffect(() => () => { msgReadCtl.current?.stop() }, [])
+  useEffect(() => {
+    const stop = (): void => { msgReadCtl.current?.stop(); setMsgAudio(null) }
+    return registerReadStop('chat', stop)
+  }, [])
   const rowElement = (key: string): HTMLDivElement | null => {
     const el = streamEl.current?.querySelector(`[data-row-key="${CSS.escape(key)}"]`)
     return el instanceof HTMLDivElement ? el : null
@@ -2433,6 +2556,7 @@ function ChatPane({ data, lesson, rows, feedAttached, bound, busy, sendError, dr
     const sentences = speechSentencesOf(raw)
     if (sentences.length === 0) return
     msgReadCtl.current?.stop()
+    stopOtherReads('chat')
     const voice = storedTtsVoice()
     const prefetch = new Map<string, Promise<Uint8Array>>()
     let currentAudio: HTMLAudioElement | null = null
@@ -2455,12 +2579,19 @@ function ChatPane({ data, lesson, rows, feedAttached, bound, busy, sendError, dr
       cancel: () => { currentAudio?.pause(); currentAudio = null },
     }
     const systemEngine: SpeechEngine = {
-      speak: (text: string) => new Promise<void>(resolve => {
+      // Same semantics as the notebook twin (startReading): no speechSynthesis
+      // → reject (an optional-chained speak() queued nothing and the promise
+      // never settled — the row froze at n/total with no audio), the utterance
+      // lang follows the stored voice, and a failed utterance rejects so the
+      // controller stops instead of silently skipping sentences.
+      speak: (text: string) => new Promise<void>((resolve, reject) => {
+        const synth = window.speechSynthesis
+        if (synth === undefined) { reject(new Error('system speech unavailable')); return }
         const u = new SpeechSynthesisUtterance(text)
-        u.lang = 'zh-CN'
+        u.lang = voice.startsWith('en') ? 'en-US' : 'zh-CN'
         u.onend = () => { resolve() }
-        u.onerror = () => { resolve() }
-        window.speechSynthesis?.speak(u)
+        u.onerror = () => { reject(new Error('system speech failed')) }
+        synth.speak(u)
       }),
       pause: () => { window.speechSynthesis?.pause() },
       resume: () => { window.speechSynthesis?.resume() },
@@ -2600,10 +2731,12 @@ function ChatPane({ data, lesson, rows, feedAttached, bound, busy, sendError, dr
   const lastUserKey = useRef<string | null>(null)
   useEffect(() => {
     // the LAST user row (a new send appends; `find` would pin the oldest and
-    // never fire — probe-caught on the second pass)
+    // never fire — probe-caught on the second pass). A switch to an EMPTY
+    // thread (key → null) also resets: the grown height belonged to the old
+    // thread's conversation, not the fresh one.
     let key: string | null = null
     for (const r of rows) if (r.role === 'user') key = r.key
-    if (key !== null && key !== lastUserKey.current) resetComposerHeight()
+    if (key !== lastUserKey.current && (key !== null || lastUserKey.current !== null)) resetComposerHeight()
     lastUserKey.current = key
   }, [rows])
   const submitComposer = (): void => {
@@ -3164,7 +3297,10 @@ function NotebookPane({ data, deleteNote, send }: { data: StudyData; deleteNote:
   const readCtl = useRef<ReadAloudController | null>(null)
   // 2026-11-11 audit: same unmount rule as ChatPane's msgReadCtl — the panel
   // can unmount (hand-back to the host) mid-reading with audio still playing.
-  useEffect(() => () => { readCtl.current?.stop() }, [])
+  useEffect(() => {
+    const stop = (): void => { readCtl.current?.stop(); setRead(null) }
+    return registerReadStop('note', stop)
+  }, [])
   const [readError, setReadError] = useState<string | null>(null)
   // 0.25.0 owner decision: 原文/译文 only (the bilingual interleave is gone);
   // per-lesson localStorage, default ORIGINAL (upstream: locale null = original)
@@ -3192,8 +3328,15 @@ function NotebookPane({ data, deleteNote, send }: { data: StudyData; deleteNote:
   // 笔记 tab wears a badge for unseen ones, a toast announces each arrival
   // once, and opening the tab marks them seen.
   const artifacts: ArtifactRow[] = (lesson?.artifacts ?? []) as ArtifactRow[]
-  const [, setUnseenTick] = useState(0)
-  const unseen = unseenArtifacts(lesson?.lessonId ?? '', artifacts)
+  const [unseenTick, setUnseenTick] = useState(0)
+  // memo: unseenArtifacts reads localStorage on EVERY call — unmemoized it
+  // ran a storage read + JSON.parse per render (i.e. per streaming delta).
+  // The tick is IN the deps: markArtifactsSeen writes storage without
+  // touching lesson/artifacts identity, so the tick is the invalidation.
+  const unseen = useMemo(
+    () => unseenArtifacts(lesson?.lessonId ?? '', artifacts),
+    [lesson?.lessonId, artifacts, unseenTick], // eslint-disable-line react-hooks/exhaustive-deps
+  )
   const lastAnnounced = useRef<ReadonlySet<string>>(new Set())
   useEffect(() => {
     const fresh = unseen.filter(id => !lastAnnounced.current.has(id))
@@ -3226,9 +3369,11 @@ function NotebookPane({ data, deleteNote, send }: { data: StudyData; deleteNote:
     const modelText = model.text
     const idx = locateInModel(model, text, undefined)?.start ?? modelText.indexOf(text)
     const surrounding = idx >= 0 ? modelText.slice(Math.max(0, idx - 30), idx + text.length + 30) : text
+    // visual→layout px under the panel zoom (the paneresize discipline)
+    const zoom = panelZoomOf(prose)
     setQuoteBtn({
-      x: Math.min(Math.max(rect.left - box.left + rect.width / 2, 90), Math.max(box.width - 90, 90)),
-      y: rect.top - box.top - 38,
+      x: Math.min(Math.max((rect.left - box.left + rect.width / 2) / zoom, 90), Math.max(box.width / zoom - 90, 90)),
+      y: (rect.top - box.top) / zoom - 38,
       text,
       surrounding,
     })
@@ -3251,10 +3396,14 @@ function NotebookPane({ data, deleteNote, send }: { data: StudyData; deleteNote:
   // translation (upstream semantics: speech reads the shown content)
   const speakText = lesson !== null && langView === 'translation' && lesson.translationSpeechText !== undefined
     ? lesson.translationSpeechText : (lesson?.speechText ?? '')
+  // one split per lesson text — the karaoke effect re-read this per SENTENCE
+  // tick and the readbar per render, re-segmenting the whole lesson each time
+  const speakSentences = useMemo(() => speechSentencesOf(speakText), [speakText])
   const startReading = (): void => {
     if (lesson === null || speakText.trim() === '') return
     readCtl.current?.stop()
-    const sentences = speechSentencesOf(speakText)
+    stopOtherReads('note')
+    const sentences = speakSentences
     const voice = storedTtsVoice()
     // Edge-over-dashboard engine: per-run prefetch map (prewarm fills it, speak
     // consumes it) + a currentAudio ref so pause/resume reach real playback.
@@ -3327,7 +3476,7 @@ function NotebookPane({ data, deleteNote, send }: { data: StudyData; deleteNote:
       return
     }
     if (read.index === 0) resetReadingCursor(prose)
-    const sentence = speechSentencesOf(speakText)[read.index]
+    const sentence = speakSentences[read.index]
     if (sentence === undefined) return
     const timer = setTimeout(() => {
       const rg = markReadingSentence(prose, sentence)
@@ -3493,7 +3642,7 @@ function NotebookPane({ data, deleteNote, send }: { data: StudyData; deleteNote:
               : null,
             read !== null && read.state !== 'idle' && lesson !== null
               ? createElement('span', { className: 'lks-readbar-cur' },
-                (speechSentencesOf(speakText)[read.index] ?? '').slice(0, 80))
+                (speakSentences[read.index] ?? '').slice(0, 80))
               : null,
             readError !== null ? createElement('span', { className: 'lks-readbar-notice' }, readError) : null,
             read !== null && read.degraded ? createElement('span', { className: 'lks-readbar-notice' }, tr('read.engine.system')) : null,

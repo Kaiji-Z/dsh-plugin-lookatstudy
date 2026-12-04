@@ -89,7 +89,7 @@ export interface StudyState {
   readonly lessonSessions: Readonly<Record<string, string>>
   /** The thread groups (issue #11): OWNER key (lesson id, or `course:<id>`
    *  under 0.23.0 course scope) → group; drives the per-lesson switcher. */
-  readonly lessonThreads: Readonly<Record<string, { active: string | null; threads: ReadonlyArray<{ id: string; title: string; createdAt: string; lastAt: string; status?: 'active' | 'archived'; kind?: 'chat' | 'review'; touchedLessons?: string[] }> }>>
+  readonly lessonThreads: Readonly<Record<string, { active: string | null; threads: ReadonlyArray<{ id: string; title: string; createdAt: string; lastAt: string; status?: 'active' | 'archived'; kind?: 'chat' | 'review'; touchedLessons?: string[]; reviewState?: { lessonId: string; open?: boolean } }> }>>
   /** Upstream v0.39 review sessions: the FOCUS lesson's review thread state —
    *  the fallback self-rate strip (round open) and the outcome strip's data. */
   readonly activeReview: {
@@ -191,7 +191,7 @@ type Listener = () => void
 
 /** Sentinel for 304 responses (the state poll's ETag path): keep the snapshot. */
 const NOT_MODIFIED = Symbol('not-modified')
-export type FetchJsonResult = unknown | typeof NOT_MODIFIED
+type FetchJsonResult = unknown | typeof NOT_MODIFIED
 
 async function fetchJson(url: string, init?: RequestInit): Promise<FetchJsonResult> {
   // A2 gate: every plugin API call carries the marker header the dashboard's
@@ -377,6 +377,24 @@ class StudyStore {
       body: JSON.stringify({ courseId }),
     })
     this.refresh()
+  }
+
+  /** The JSON course pack's deterministic import (the pack file tab): zero
+   *  LLM, idempotent on the title contract. Rejects with the route's error. */
+  async importCoursePack(pack: unknown): Promise<{ courseId: string; title: string; sections: number; lessons: number; firstLessonId: string | null }> {
+    const r = await fetchJson('/lookatstudy/api/pack-import', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(pack),
+    }) as { courseId?: string; title?: string; sections?: number; lessons?: number; firstLessonId?: string | null }
+    this.refresh()
+    return {
+      courseId: r.courseId ?? '',
+      title: r.title ?? '',
+      sections: r.sections ?? 0,
+      lessons: r.lessons ?? 0,
+      firstLessonId: r.firstLessonId ?? null,
+    }
   }
 
   /** Save a learner selection as a record-zone note (the highlight anchor is the quote).
@@ -594,8 +612,11 @@ class StudyStore {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text, voice }),
-    }) as { ok?: boolean; dataBase64?: string }
-    const raw = body.dataBase64
+    }) as { ok?: boolean; dataBase64?: string } | null
+    // fetchJson returns null on a mangled 2xx body — null-check before the
+    // field read, or the crash masks the friendly error
+    const raw = body?.dataBase64
+    if (body === null || body.ok !== true || typeof raw !== 'string') throw new Error('tts response missing audio payload')
     if (body.ok !== true || typeof raw !== 'string') throw new Error('tts response missing audio payload')
     // atob → Uint8Array (binary string decode), Blob-ready for <audio>.
     const bin = atob(raw)
@@ -653,6 +674,7 @@ export function useStudy(): {
   setFocus: (lessonId: string) => Promise<void>
   searchLessons: (query: string) => Promise<Array<{ lessonId: string; lessonTitle: string; snippet: string; courseTitle: string }>>
   deleteCourse: (courseId: string) => Promise<void>
+  importCoursePack: (pack: unknown) => Promise<{ courseId: string; title: string; sections: number; lessons: number; firstLessonId: string | null }>
   deleteNote: (lessonId: string, noteId: string) => Promise<void>
   editNote: (lessonId: string, noteId: string, text: string) => Promise<void>
   pinNote: (lessonId: string, noteId: string, pinned: boolean) => Promise<void>
@@ -696,6 +718,7 @@ export function useStudy(): {
     reportPracticeGraded: studyStore.reportPracticeGraded.bind(studyStore),
     setCourseScope: studyStore.setCourseScope.bind(studyStore),
     deleteCourse: studyStore.deleteCourse.bind(studyStore),
+    importCoursePack: studyStore.importCoursePack.bind(studyStore),
     deleteNote: studyStore.deleteNote.bind(studyStore),
     editNote: studyStore.editNote.bind(studyStore),
     pinNote: studyStore.pinNote.bind(studyStore),

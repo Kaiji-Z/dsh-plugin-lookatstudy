@@ -9,6 +9,9 @@
 // license 文件末章救回。逻辑 verbatim;仅 zip/decode 差异按本插件改写。
 // 为什么不用 officeparser(它声称支持 epub):见上游头注释——spine 章节边界会丢,
 // 手解 spine 拿确定性章节边界 + TOC 标题更稳。
+// 2026-12 plugin-side patch (marked 本地补丁 at the helper): safeDecode wraps the four
+// decodeURIComponent call sites — a bare % in an href (hand-packed epubs) threw URIError and
+// sank the whole book, against this module's per-chapter degrade design.
 
 import { readZip, readZipText } from "./zip-reader.ts";
 import { htmlToMarkdown } from "./html-article.ts";
@@ -48,9 +51,20 @@ function firstTagText(xml: string, tagName: string): string {
   return m?.[1]?.trim() ?? "";
 }
 
+/** 本地补丁:decodeURIComponent 遇到裸 `%`(手工打包/中文市场 epub 常见的坏
+ *  href)会抛 URIError——四个调用点之间没有任何 try/catch,一个坏 href 就
+ *  整本书报废,违背本模块逐章降级的设计。退回原串继续解析。 */
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 /** zip 内路径归一:posix 分隔 + href 相对 OPF 目录解析。 */
 function resolveZipPath(opfPath: string, href: string): string {
-  const cleanHref = decodeURIComponent(href.split("#")[0] ?? href).replace(/\\/g, "/");
+  const cleanHref = safeDecode(href.split("#")[0] ?? href).replace(/\\/g, "/");
   if (!opfPath.includes("/")) return cleanHref.replace(/^\.\//, "");
   const baseDir = opfPath.slice(0, opfPath.lastIndexOf("/"));
   const parts = `${baseDir}/${cleanHref}`.split("/");
@@ -72,14 +86,14 @@ function parseTocLabels(tocXml: string, isNcx: boolean): Map<string, string> {
     while ((m = blockRe.exec(tocXml)) !== null) {
       const label = firstTagText(m[0], "text");
       const src = m[0].match(/<content[^>]+src="([^"]+)"/i)?.[1];
-      if (label && src) labels.set(decodeURIComponent(src.split("#")[0]!.replace(/\\/g, "/")), label);
+      if (label && src) labels.set(safeDecode(src.split("#")[0]!.replace(/\\/g, "/")), label);
     }
   } else {
     const aRe = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
     let m: RegExpExecArray | null;
     while ((m = aRe.exec(tocXml)) !== null) {
       const label = (m[2] ?? "").replace(/<[^>]+>/g, "").trim();
-      if (label) labels.set(decodeURIComponent((m[1] ?? "").split("#")[0]!.replace(/\\/g, "/")), label);
+      if (label) labels.set(safeDecode((m[1] ?? "").split("#")[0]!.replace(/\\/g, "/")), label);
     }
   }
   return labels;
@@ -253,7 +267,7 @@ export function parseEpub(buf: Uint8Array): EpubBook {
   }
 
   // spine 顺序遍历章节
-  const opfDirKey = (href: string) => decodeURIComponent(href.split("#")[0] ?? href).replace(/\\/g, "/");
+  const opfDirKey = (href: string) => safeDecode(href.split("#")[0] ?? href).replace(/\\/g, "/");
   /** 无标题标记(不再编造"第 N 章";配对/课程设计层的锚点) */
   const UNTITLED_MARK = "未命名章节";
   const chapters: EpubChapter[] = [];

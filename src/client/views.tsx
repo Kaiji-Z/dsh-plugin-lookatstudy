@@ -11,13 +11,13 @@ import type { ReactNode } from 'react'
 import { tr, type StudyT } from './locale.ts'
 
 /** One pending ask_user_question option (the host tool's own shape). */
-export interface AskOption {
+interface AskOption {
   readonly label: string
   readonly description: string
 }
 
 /** One question of a pending ask_user_question call. */
-export interface AskQuestion {
+interface AskQuestion {
   readonly id: string
   readonly header: string
   readonly multiSelect: boolean
@@ -187,7 +187,7 @@ export function quizOptions(text: string): ReadonlyArray<{ letter: string; text:
 }
 
 /** One row of the rail search results panel. */
-export interface RailSearchRow {
+interface RailSearchRow {
   readonly lessonId: string
   readonly title: string
   readonly snippet: string
@@ -273,7 +273,7 @@ export function retryPromptOf(rows: ReadonlyArray<{ role: string; text: string }
   return null
 }
 
-export interface ThreadPillRow { id: string; title: string; current: boolean, touchedLessons?: string[], kind?: 'chat' | 'review' }
+interface ThreadPillRow { id: string; title: string; current: boolean, touchedLessons?: string[], kind?: 'chat' | 'review' }
 
 /**
  * Issue #11: the switcher's rows = the CURRENT lesson's thread group (upstream
@@ -407,7 +407,7 @@ export function humanizeSectionTitle(raw: string): string {
 }
 
 /** Bar-segment plan for the context figures panel (breakdown-proportioned). */
-export interface CtxSegment { key: string; cls: string; width: number }
+interface CtxSegment { key: string; cls: string; width: number }
 
 /**
  * Proportion the panel's bar through the host's heuristic composition, in the
@@ -468,7 +468,7 @@ export function unwrapRemoteValue(res: unknown): unknown {
   return res
 }
 
-export interface ModelFaceGroup { id: string; name: string; models: Array<{ id: string; name: string; effort?: string }> }
+interface ModelFaceGroup { id: string; name: string; models: Array<{ id: string; name: string; effort?: string }> }
 
 /**
  * The model chip's catalog fold (ModelFaceChip load()): unwrap the remote

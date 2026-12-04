@@ -18,7 +18,7 @@ export function clampTip(x: number, y: number, w: number, h: number, vw: number,
 }
 
 /** Long-press threshold for coarse pointers (upstream 500ms). */
-export const TIP_LONGPRESS_MS = 500
+const TIP_LONGPRESS_MS = 500
 
 export function GlobalTooltip(): ReactNode {
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)

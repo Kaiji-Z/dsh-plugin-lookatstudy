@@ -5,7 +5,9 @@
  *   - the JSON pack — machine-readable, the exact round-trip vehicle: it
  *     carries everything markdown cannot (languageTarget, exam kinds), and
  *     `packToParsedCourse` rebuilds a ParsedCourse that importCourse accepts,
- *     restoring the course (title tree + verbatim bodies) deterministically.
+ *     restoring the course (title tree + verbatim bodies) deterministically —
+ *     pass its attached `languageTarget` back as importCourse's 5th argument
+ *     (ParsedCourse itself has no such field).
  *   - the markdown rendering — `# course / ## section / ### lesson` + bodies,
  *     the zero-LLM parser's own format: paste-importable everywhere (this
  *     panel's md/pack tabs, upstream LookatStudy, any markdown tool).
@@ -22,7 +24,7 @@ import type { CourseState, LearningState } from './state.ts'
 import type { ParsedCourse, ParsedSection } from './vendor/markdown-course.ts'
 import { titleToAnchor } from './vendor/markdown-course.ts'
 
-export interface CoursePack {
+interface CoursePack {
   kind: 'lookatstudy-course-pack'
   version: 1
   exportedAt: string
@@ -91,18 +93,65 @@ export function coursePackMarkdown(course: CourseState): string {
   return `${out.join('\n')}\n`
 }
 
-/** Pack → ParsedCourse for importCourse: the exact round-trip path. */
-export function packToParsedCourse(pack: CoursePack): ParsedCourse {
+/** Pack → ParsedCourse for importCourse: the exact round-trip path. The
+ *  returned object additionally carries `languageTarget` — pass it as
+ *  importCourse's 5th argument (`importCourse(state, packToParsedCourse(pack),
+ *  'markdown', name, pack.course.languageTarget)`), or the language-course
+ *  axis silently drops and the 【语言教学姿态】 block never renders again. */
+export function packToParsedCourse(pack: CoursePack): ParsedCourse & { languageTarget: string | null } {
   const sections: ParsedSection[] = pack.course.sections.map(s => ({
     title: s.title,
     anchor: titleToAnchor(s.title),
     lessons: s.lessons.map(l => ({ title: l.title, anchor: titleToAnchor(l.title), body: l.body })),
   }))
-  return { title: pack.course.title, sections }
+  return { title: pack.course.title, sections, languageTarget: pack.course.languageTarget }
 }
 
 /** Upstream's naming: sanitized title, `.lookatstudy-pack.md` suffix. */
 export function packFileName(course: CourseState): string {
   const base = course.title.replace(/[/\\:*?"<>|#\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
   return `${base !== '' ? base : 'course'}.lookatstudy-pack.md`
+}
+
+/** JSON pack file name (the machine shape's own suffix). */
+export function packJsonFileName(course: CourseState): string {
+  return packFileName(course).replace(/\.md$/, '.json')
+}
+
+/**
+ * Parse + structurally validate a JSON pack (the import route's gate). The
+ * route answers 400 for anything that is not exactly a version-1 pack —
+ * half-valid shapes must never import half a course.
+ * @returns the parsed pack, or null when the shape is wrong anywhere.
+ */
+export function parseCoursePack(value: unknown): CoursePack | null {
+  if (typeof value !== 'object' || value === null) return null
+  const v = value as Record<string, unknown>
+  if (v.kind !== 'lookatstudy-course-pack' || v.version !== 1) return null
+  const course = v.course
+  if (typeof course !== 'object' || course === null) return null
+  const c = course as Record<string, unknown>
+  if (typeof c.title !== 'string' || c.title.trim() === '') return null
+  if (c.languageTarget !== null && typeof c.languageTarget !== 'string') return null
+  if (!Array.isArray(c.sections)) return null
+  const sections: CoursePack['course']['sections'] = []
+  for (const s of c.sections) {
+    if (typeof s !== 'object' || s === null) return null
+    const sec = s as Record<string, unknown>
+    if (typeof sec.title !== 'string' || !Array.isArray(sec.lessons)) return null
+    const lessons: CoursePack['course']['sections'][number]['lessons'] = []
+    for (const l of sec.lessons) {
+      if (typeof l !== 'object' || l === null) return null
+      const les = l as Record<string, unknown>
+      if (typeof les.title !== 'string' || typeof les.body !== 'string') return null
+      lessons.push({ title: les.title, kind: typeof les.kind === 'string' ? les.kind : 'study', body: les.body })
+    }
+    sections.push({ title: sec.title, lessons })
+  }
+  return {
+    kind: 'lookatstudy-course-pack',
+    version: 1,
+    exportedAt: typeof v.exportedAt === 'string' ? v.exportedAt : '',
+    course: { title: c.title, languageTarget: typeof c.languageTarget === 'string' ? c.languageTarget : null, sections },
+  }
 }

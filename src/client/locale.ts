@@ -10,7 +10,7 @@
  */
 
 /** Flat key → template string, `{name}` placeholders (LocaleDict shape). */
-export type StudyDict = Record<string, string>
+type StudyDict = Record<string, string>
 
 /** Simplified Chinese dictionary (also the fallback locale). */
 export const ZH: StudyDict = {
@@ -176,10 +176,9 @@ export const ZH: StudyDict = {
   'import.epub.desc': 'EPUB 电子书文件路径(按其所在文件夹导入,章节拆课)',
   'import.epub.pathPlaceholder': 'D:/books/我的电子书.epub',
   'import.btn.epub': '导入电子书',
-  'import.pack.desc': '学习包(.md,study_export 导出的课程)——在本机选择文件',
+  'import.pack.desc': '课程包文件——JSON 包走确定性导入(不经导师,瞬时完成),Markdown 包由导师解析',
   'import.btn.pack': '选择课程包文件',
   'import.progress.title': '正在导入课程…',
-  'import.progress.starting': '正在启动…',
   'import.progress.note': '导入在导师会话中进行，可继续浏览其他课程',
   'import.progress.cancel': '取消导入',
   'import.progress.elapsed': '已 {s}s',
@@ -191,6 +190,7 @@ export const ZH: StudyDict = {
   'import.error': '导入失败:{msg}',
   'import.error.turn': '这一轮结束了,但没有新课程出现——请看对话里的导师反馈',
   'import.success': '导入成功',
+  'import.pack.success': '课程包「{title}」已导入:{sections} 章 {lessons} 课。',
   // D8: the shared CodeBlock header + the render-failure boundaries
   'chat.copy': '复制',
   'chat.copied': '已复制',
@@ -219,6 +219,7 @@ export const ZH: StudyDict = {
   'threads.new': '新建对话（下一条消息开新线）',
   'threads.actions': '线程操作',
   'rail.export.pack': '导出课程包（可再导入/分享的 Markdown）',
+  'rail.export.json': '导出课程包 JSON（保真往返：含语言轴，导入不经导师）',
   'rail.export.done': '课程包已下载：{file}',
   'threads.rename': '重命名',
   'threads.archive': '归档',
@@ -285,7 +286,6 @@ export const ZH: StudyDict = {
   'read.engine.system': '网络合成不可用，已切换为系统语音',
   'rail.section.collapse': '折叠本章节',
   'rail.section.expand': '展开本章节({count} 课时)',
-  'rail.lesson.openHint': '（点击将打开本课专属会话）',
   'status.exam': '章节测验:本节全部课时掌握度 ≥50% 后开放',
   'status.mastered': '已毕业:掌握度 ≥90%(或你接受了掌握提案)',
   'status.in_progress': '学习中:已开课,掌握度从 50% 起步',
@@ -430,7 +430,7 @@ export const ZH: StudyDict = {
   'exam.leave.message': '考试进行中——现在离开,未答的题将按错计分。',
   'exam.leave.confirm': '离开并结算',
   'exam.leave.cancel': '继续答题',
-  'prompt.exam.bank': '请为「{section}」的章节测验出题:先用 study_lesson 读一遍本节课时,再按各课时的知识点用 study_exam_bank_apply 一次性提交整份题库(单选 5-15 题,kcTitle 必须用本节的概念标题,每题附一句话解析)。题库就绪后告诉我可以开考。',
+  'prompt.exam.bank': '请为「{section}」的章节测验出题:先用 study_lesson 读一遍本节课时,再按各课时的知识点用 study_exam_bank_apply 一次性提交整份题库(单选 3-15 题,kcTitle 必须用本节的概念标题,每题附一句话解析)。题库就绪后告诉我可以开考。',
   'prompt.review': '开始今天的复习,从最到期的课时开始',
 }
 
@@ -596,10 +596,9 @@ export const EN: StudyDict = {
   'import.epub.desc': 'An EPUB file path (imports its folder; chapters split into lessons)',
   'import.epub.pathPlaceholder': 'D:/books/my-book.epub',
   'import.btn.epub': 'Import eBook',
-  'import.pack.desc': 'A learning pack (.md exported by study_export) — pick the file',
+  'import.pack.desc': 'A course-pack file — JSON packs import deterministically (no tutor turn, instant); Markdown packs go through the tutor',
   'import.btn.pack': 'Pick a course-pack file',
   'import.progress.title': 'Importing course…',
-  'import.progress.starting': 'Starting…',
   'import.progress.note': 'The import runs in the tutor conversation — keep browsing other courses',
   'import.progress.cancel': 'Cancel import',
   'import.progress.elapsed': '{s}s elapsed',
@@ -611,6 +610,7 @@ export const EN: StudyDict = {
   'import.error': 'Import failed: {msg}',
   'import.error.turn': 'The turn ended without a new course — check the tutor reply',
   'import.success': 'Imported',
+  'import.pack.success': 'Pack "{title}" imported: {sections} sections, {lessons} lessons.',
   // D8: the shared CodeBlock header + the render-failure boundaries
   'chat.copy': 'Copy',
   'chat.copied': 'Copied',
@@ -647,6 +647,7 @@ export const EN: StudyDict = {
   'threads.new': 'New thread (your next message starts it)',
   'threads.actions': 'Thread actions',
   'rail.export.pack': 'Export course pack (re-importable, shareable Markdown)',
+  'rail.export.json': 'Export course-pack JSON (exact round trip: carries the language axis; imports without the tutor)',
   'rail.export.done': 'Course pack downloaded: {file}',
   'threads.rename': 'Rename',
   'threads.archive': 'Archive',
@@ -705,7 +706,6 @@ export const EN: StudyDict = {
   'read.engine.system': 'Network synthesis unavailable — switched to the system voice',
   'rail.section.collapse': 'Collapse this section',
   'rail.section.expand': 'Expand this section ({count} lessons)',
-  'rail.lesson.openHint': ' (opens this lesson\'s own session)',
   'status.exam': 'Section exam: opens when every lesson in the section reaches ≥50% mastery',
   'status.mastered': 'Graduated: mastery ≥90% (or you accepted a mastery proposal)',
   'status.in_progress': 'Learning: opened, mastery starts at 50%',
@@ -850,15 +850,15 @@ export const EN: StudyDict = {
   'exam.leave.message': 'The exam is in progress — leaving now counts unanswered questions as wrong.',
   'exam.leave.confirm': 'Leave & settle',
   'exam.leave.cancel': 'Keep answering',
-  'prompt.exam.bank': 'Author the section exam bank for "{section}": read this section\'s lessons with study_lesson, then submit the full multiple-choice set in one study_exam_bank_apply call (5-15 single-choice questions, kcTitle must be one of the section\'s concept titles, one-line explanation each). Tell me when the bank is ready.',
+  'prompt.exam.bank': 'Author the section exam bank for "{section}": read this section\'s lessons with study_lesson, then submit the full multiple-choice set in one study_exam_bank_apply call (3-15 single-choice questions, kcTitle must be one of the section\'s concept titles, one-line explanation each). Tell me when the bank is ready.',
   'prompt.review': 'Start today\'s review, from the most overdue lesson first',
 }
 
 /** Both dictionaries under their locale ids (the service's register shape). */
-export const STUDY_DICTS = { zh: ZH, en: EN }
+const STUDY_DICTS = { zh: ZH, en: EN }
 
 /** The namespace id this plugin registers with the framework locale service. */
-export const STUDY_NS = 'lookatstudy'
+const STUDY_NS = 'lookatstudy'
 
 /** Translate function for the study namespace. */
 export type StudyT = (key: string, params?: Record<string, unknown>) => string

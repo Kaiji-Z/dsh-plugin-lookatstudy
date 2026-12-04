@@ -28,9 +28,10 @@ export function seenArtifactsKey(lessonId: string): string {
 }
 
 /** Which artifact ids are new (not yet seen); pure over the stored set. */
-export function unseenArtifacts(lessonId: string, artifacts: readonly ArtifactRow[], storage: Pick<Storage, 'getItem'> = localStorage): string[] {
+export function unseenArtifacts(lessonId: string, artifacts: readonly ArtifactRow[], storage?: Pick<Storage, 'getItem'>): string[] {
   let seen: Set<string>
   try {
+    storage = storage ?? localStorage // the ACCESS itself throws under blocked storage — resolve inside the guard
     const raw = storage.getItem(seenArtifactsKey(lessonId))
     const parsed = JSON.parse(raw ?? '[]') as unknown
     seen = new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [])
@@ -41,8 +42,9 @@ export function unseenArtifacts(lessonId: string, artifacts: readonly ArtifactRo
 }
 
 /** Mark artifact ids seen (opening the notebook counts as seeing them). */
-export function markArtifactsSeen(lessonId: string, ids: string[], storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): void {
+export function markArtifactsSeen(lessonId: string, ids: string[], storage?: Pick<Storage, 'getItem' | 'setItem'>): void {
   try {
+    storage = storage ?? localStorage
     let seen: string[] = []
     try {
       const parsed = JSON.parse(storage.getItem(seenArtifactsKey(lessonId)) ?? '[]') as unknown
@@ -57,8 +59,9 @@ export function markArtifactsSeen(lessonId: string, ids: string[], storage: Pick
 /** localStorage: artifact id → the picked guess option id. The pick outlives
  *  the component — a remount must not re-enable the buttons (and re-send). */
 const GUESS_PICKED_KEY = 'dsh-plugin-lookatstudy:guess-picked'
-export function guessPickedOf(artifactId: string, storage: Pick<Storage, 'getItem'> = localStorage): string | null {
+export function guessPickedOf(artifactId: string, storage?: Pick<Storage, 'getItem'>): string | null {
   try {
+    storage = storage ?? localStorage
     const parsed = JSON.parse(storage.getItem(GUESS_PICKED_KEY) ?? '{}') as unknown
     if (parsed !== null && typeof parsed === 'object') {
       const v = (parsed as Record<string, unknown>)[artifactId]
@@ -67,8 +70,9 @@ export function guessPickedOf(artifactId: string, storage: Pick<Storage, 'getIte
   } catch { /* junk storage */ }
   return null
 }
-export function markGuessPicked(artifactId: string, optionId: string, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): void {
+export function markGuessPicked(artifactId: string, optionId: string, storage?: Pick<Storage, 'getItem' | 'setItem'>): void {
   try {
+    storage = storage ?? localStorage
     let map: Record<string, string> = {}
     try {
       const parsed = JSON.parse(storage.getItem(GUESS_PICKED_KEY) ?? '{}') as unknown
@@ -82,8 +86,9 @@ export function markGuessPicked(artifactId: string, optionId: string, storage: P
 /** localStorage: artifact id → explicitly toggled fold state. Absent = the
  *  mount's defaultFolded (feed cards open, sedimented surfaces folded). */
 const ACARD_FOLD_KEY = 'dsh-plugin-lookatstudy:acard-folded'
-export function acardFoldStoredOf(artifactId: string, storage: Pick<Storage, 'getItem'> = localStorage): boolean | null {
+export function acardFoldStoredOf(artifactId: string, storage?: Pick<Storage, 'getItem'>): boolean | null {
   try {
+    storage = storage ?? localStorage
     const parsed = JSON.parse(storage.getItem(ACARD_FOLD_KEY) ?? '{}') as unknown
     if (parsed !== null && typeof parsed === 'object') {
       const v = (parsed as Record<string, unknown>)[artifactId]
@@ -92,8 +97,9 @@ export function acardFoldStoredOf(artifactId: string, storage: Pick<Storage, 'ge
   } catch { /* junk storage */ }
   return null
 }
-export function markAcardFoldStored(artifactId: string, folded: boolean, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage): void {
+export function markAcardFoldStored(artifactId: string, folded: boolean, storage?: Pick<Storage, 'getItem' | 'setItem'>): void {
   try {
+    storage = storage ?? localStorage
     let map: Record<string, boolean> = {}
     try {
       const parsed = JSON.parse(storage.getItem(ACARD_FOLD_KEY) ?? '{}') as unknown
@@ -124,7 +130,7 @@ async function renderMermaidInto(el: HTMLElement, code: string, onError: () => v
 }
 
 /** Compare table card (headers + rows). */
-export function CompareTableCard({ artifact }: { artifact: ArtifactRow }): ReactNode {
+function CompareTableCard({ artifact }: { artifact: ArtifactRow }): ReactNode {
   const headers = (artifact.data.headers ?? []) as string[]
   const rows = (artifact.data.rows ?? []) as string[][]
   return createElement('div', { className: 'lks-acard', 'data-lks-artifact': artifact.id },
@@ -135,7 +141,7 @@ export function CompareTableCard({ artifact }: { artifact: ArtifactRow }): React
 }
 
 /** Code walkthrough card: line-numbered code + per-segment notes. */
-export function CodeWalkthroughCard({ artifact }: { artifact: ArtifactRow }): ReactNode {
+function CodeWalkthroughCard({ artifact }: { artifact: ArtifactRow }): ReactNode {
   const language = typeof artifact.data.language === 'string' ? artifact.data.language : 'text'
   const code = typeof artifact.data.code === 'string' ? artifact.data.code : ''
   const annotations = (artifact.data.annotations ?? []) as Array<{ lineStart: number; lineEnd: number; note: string }>
@@ -166,7 +172,7 @@ function DiagramModalDiagram({ mermaid, onFail }: { mermaid: string; onFail: () 
 }
 
 /** Mermaid diagram card with an expand modal (upstream DiagramViewerModal). */
-export function DiagramCard({ artifact }: { artifact: ArtifactRow }): ReactNode {
+function DiagramCard({ artifact }: { artifact: ArtifactRow }): ReactNode {
   const mermaid = typeof artifact.data.mermaid === 'string' ? artifact.data.mermaid : ''
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const [failed, setFailed] = useState(false)
@@ -209,7 +215,7 @@ export function DiagramCard({ artifact }: { artifact: ArtifactRow }): ReactNode 
  * Issue #8 lifecycle: the pick persists per artifact (a remount keeps the
  * buttons disabled — re-clicking used to re-send a message); once a later
  * assistant reply exists (`revealed`), the wait line becomes the reveal note. */
-export function GuessCard({ artifact, send, revealed = false }: { artifact: ArtifactRow; send: (text: string) => void; revealed?: boolean }): ReactNode {
+function GuessCard({ artifact, send, revealed = false }: { artifact: ArtifactRow; send: (text: string) => void; revealed?: boolean }): ReactNode {
   const prompt = typeof artifact.data.prompt === 'string' ? artifact.data.prompt : ''
   const options = (artifact.data.options ?? []) as Array<{ id: string; label: string }>
   const [picked, setPicked] = useState<string | null>(() => guessPickedOf(artifact.id))

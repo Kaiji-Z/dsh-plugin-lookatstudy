@@ -5,13 +5,15 @@ The judge sees ONLY this file plus the run transcript — never the implementati
 Changing an acceptance threshold means editing this file, in the same commit as the
 behavior change it accepts.
 
-Provenance: frozen from `livetest-task.txt` (the 11-step self-test task) — every
+Provenance: frozen from `livetest-task.txt` (the 12-step self-test task) — every
 criterion below maps to a numbered step of that task. The transcript under judgment
 is a tool-call record (markdown, one `## <tool>` section per call with json args and
 result) produced either by the deterministic driver (`livetest-run.mjs`) or by a
 real model run of the same task. Refreshed 2026-09-18 (P0-3, post-0.26.0): steps
 8–11 add the proposal-gated completion, the learner-profile suggestion, the pack
 export, and the Bilibili CC routing discipline; C4 gains the tutor-only mastery
+ceiling; the v0.39 round added step 12 (the review-session gate) with C14. Thread-group /
+boundary-card / feed-fold surfaces have no headless
 ceiling. Thread-group / boundary-card / feed-fold surfaces have no headless
 observable — they are the probe lane's scope (scripts/probe-*.mjs), deliberately
 out of this judge. On driver transcripts (no tutor prose) the prose-dependent

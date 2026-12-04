@@ -14,24 +14,17 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { studyTools } from '../src/tools.ts'
 import { emptyState, type LearningState } from '../src/state.ts'
 import { collectTranslations, inlineLocalImages, rewriteGithubImageRefs } from '../src/import-design.ts'
 import { renderMarkdown } from '../src/markdown.ts'
-
-const exec = { signal: new AbortController().signal } as unknown as ToolRunContext
+import { runTool as run } from './helpers.ts'
 
 function setup(): { byName: Map<string, ToolDefinition>; state: LearningState } {
   const state = emptyState()
   const tools = studyTools({ get: () => state, save: () => {} })
   return { byName: new Map(tools.map(t => [t.name, t])), state }
-}
-
-async function run(map: Map<string, ToolDefinition>, name: string, args: Record<string, unknown>): Promise<any> {
-  const tool = map.get(name)!
-  assert.ok(tool, `tool ${name} registered`)
-  return tool.execute(args, exec)
 }
 
 test('collectTranslations pairs translations/{lang}/{originalPath}', () => {

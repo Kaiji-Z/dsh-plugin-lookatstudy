@@ -9,8 +9,6 @@ livetest-design-err.log
 .zcode/
 lks-*.png
 .livetest-fixture/
-livetest-align-output.md
-livetest-align-err.log
 livetest-state.json
 .playwright-mcp/
 p10b-shot.png
@@ -19,6 +17,7 @@ recritiqueA*.png
 .impeccable/
 .goal/SPEC.archive-*.md
 livetest-state.json.bak
+out/
 
 # zcode video-agent-kit plugin path marker (editor-side residue, recurs)
 .video_agent/

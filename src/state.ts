@@ -21,35 +21,49 @@ import type { StudyArtifact } from './artifacts.ts'
 import type { ParsedCourse } from './vendor/markdown-course.ts'
 import { isCourseOwnerKey, threadOwnerKey, type ThreadScope } from './thread-key.ts'
 
+/**
+ * Machine-readable failure class for state operations whose failures surface
+ * through the dashboard HTTP routes: the route maps the reason to a status
+ * (not_found → 404, conflict → 409, unprocessable → 422) instead of
+ * collapsing every failure into one blanket code. Semantically true for every
+ * caller — the tool paths are untouched (they only stringify the message).
+ */
+export class StateOpError extends Error {
+  constructor(readonly reason: 'not_found' | 'conflict' | 'unprocessable', message: string) {
+    super(message)
+    this.name = 'StateOpError'
+  }
+}
+
 /** Lesson position on the mastery-gated path (LookatStudy NodeStatus). */
-export type LessonStatus = 'locked' | 'available' | 'in_progress' | 'mastered'
+type LessonStatus = 'locked' | 'available' | 'in_progress' | 'mastered'
 
 /** Lesson role: gated teaching material, free practice material (LookatStudy's 实操 world), or a section exam node gated on sibling mastery. */
-export type LessonKind = 'study' | 'practice' | 'exam'
+type LessonKind = 'study' | 'practice' | 'exam'
 
 /** Tutoring persona (soul), switchable at runtime. */
 export type StudyMode = 'direct' | 'guide' | 'practice'
 
 /** Friction categories the tutor silently logs (ported from LookatStudy). */
-export type FrictionCategory = 'confused' | 'blocked' | 'frustrated'
+type FrictionCategory = 'confused' | 'blocked' | 'frustrated'
 
 /** Memory slot: cross-course style, per-course pattern, or per-lesson note. */
-export type MemoryCategory = 'global' | 'pattern' | 'lesson'
+type MemoryCategory = 'global' | 'pattern' | 'lesson'
 
 /** Cornell notebook zone: structures (AI) / learner records / practice log. */
-export type NoteZone = 'understand' | 'record' | 'practice'
+type NoteZone = 'understand' | 'record' | 'practice'
 
 /** Where a note's content came from. */
-export type NoteSource = 'ai' | 'content' | 'chat'
+type NoteSource = 'ai' | 'content' | 'chat'
 
 /** One knowledge component a lesson can be quizzed on independently. */
-export interface ConceptDef {
+interface ConceptDef {
   title: string
   description: string
 }
 
 /** One learner-facing note in the notebook zones. */
-export interface LessonNote {
+interface LessonNote {
   id: string
   zone: NoteZone
   title: string
@@ -66,7 +80,7 @@ export interface LessonNote {
 }
 
 /** One logged friction event. */
-export interface FrictionEntry {
+interface FrictionEntry {
   category: FrictionCategory
   summary: string | null
   at: string
@@ -78,7 +92,7 @@ export interface FrictionEntry {
  * rows. Deliberately conservative (0.27 SPEC): the lesson's own `status` and
  * every unlock it caused stay — a revert never re-locks course progression.
  */
-export interface MasteryApplySnapshot {
+interface MasteryApplySnapshot {
   mastery: number | null
   conceptMastery: Record<number, number> | null
   humanGraded: boolean
@@ -92,7 +106,7 @@ export interface MasteryApplySnapshot {
 }
 
 /** A tutor-proposed state change awaiting the learner's decision in chat. */
-export interface MasteryProposal {
+interface MasteryProposal {
   id: string
   lessonId: string
   rationale: string
@@ -110,7 +124,7 @@ export interface MasteryProposal {
  * hand-edited the profile after this proposal was raised; applying it would
  * overwrite the newer human input, so it is dropped untouched.
  */
-export interface ProfileProposal {
+interface ProfileProposal {
   id: string
   rationale: string
   patch: LearnerProfilePatch
@@ -174,7 +188,7 @@ export interface LessonState {
 }
 
 /** One bank question (tutor-authored, applied through study_exam_bank_apply). */
-export interface ExamBankQuestion {
+interface ExamBankQuestion {
   id: string
   prompt: string
   options: string[]
@@ -184,7 +198,7 @@ export interface ExamBankQuestion {
 }
 
 /** The exam-v2 bank lifecycle (upstream exam-generation-store, persisted here). */
-export interface ExamBank {
+interface ExamBank {
   status: 'idle' | 'generating' | 'ready' | 'failed'
   questions: ExamBankQuestion[]
   error?: string
@@ -192,7 +206,7 @@ export interface ExamBank {
 }
 
 /** Per-question settlement snapshot (self-contained: review survives regen). */
-export interface ExamAttemptPerQuestion {
+interface ExamAttemptPerQuestion {
   exerciseId: string
   kcTitle: string | null
   correct: boolean
@@ -205,7 +219,7 @@ export interface ExamAttemptPerQuestion {
 }
 
 /** One answering session against a bank (id doubles as the shuffle seed). */
-export interface ExamAttempt {
+interface ExamAttempt {
   id: string
   startedAt: string
   finishedAt: string | null
@@ -223,18 +237,18 @@ export interface ExamAttempt {
 }
 
 /** A section holding an ordered list of lessons. */
-export interface SectionState {
+interface SectionState {
   title: string
   anchor: string
   lessons: LessonState[]
 }
 
 /** Where a course came from. */
-export type CourseSource = 'markdown' | 'folder' | 'github' | 'url'
+type CourseSource = 'markdown' | 'folder' | 'github' | 'url'
 
 /** One thread (a dsh session) inside a lesson's group — upstream's Thread row
  *  (title auto-set from the first message, upstream sendMessage semantics). */
-export interface LessonThreadMeta {
+interface LessonThreadMeta {
   /** The dsh session id. */
   id: string
   /** Upstream: the user's first full input (button-triggered messages store
@@ -266,7 +280,7 @@ export interface LessonThreadMeta {
  * no history-marker scan is needed); `lastOutcome` is the closing record the
  * next round's opening question targets (weak-point continuity).
  */
-export interface ThreadReviewState {
+interface ThreadReviewState {
   /** The lesson this review thread reviews — under course scope the shared
    *  group hosts review threads of MANY lessons; this is the discriminator
    *  ({@link reviewThreadOf} filters on it). */
@@ -294,7 +308,7 @@ export interface LessonThreadGroup {
 /** One deleted course held for recovery (audit B7: deletes never hard-splice —
  *  the course lands here with every associated sediment so study_restore_course
  *  can bring the whole thing back). */
-export interface TrashedCourse {
+interface TrashedCourse {
   deletedAt: string
   course: CourseState
   proposals: MasteryProposal[]
@@ -396,11 +410,11 @@ const DAY_MS = 86_400_000
 /** Mastery at or above this graduates the lesson automatically (LookatStudy MASTERED_MASTERY_THRESHOLD). */
 export const MASTERED_THRESHOLD = 0.9
 /** Mastery at or above this makes the next lesson available early (LookatStudy UNLOCK_MASTERY_THRESHOLD). */
-export const UNLOCK_THRESHOLD = 0.5
+const UNLOCK_THRESHOLD = 0.5
 /** Mastery near this lets the tutor propose early graduation (LookatStudy NEAR_MASTERED_THRESHOLD). */
 export const NEAR_MASTERED_THRESHOLD = 0.85
 /** Concepts below this mastery are flagged weak (LookatStudy kcContext). */
-export const WEAK_CONCEPT_THRESHOLD = 0.7
+const WEAK_CONCEPT_THRESHOLD = 0.7
 const FRICTION_CAP = 10
 
 /**
@@ -799,12 +813,18 @@ export function restoreCourse(state: LearningState, courseId: string): CourseSta
     for (const p of entry.proposals) p.lessonId = remap(p.lessonId)
     entry.artifacts = entry.artifacts.map(([k, v]) => [remap(k), v])
     // 0.23.0 course-scope groups ride along: the course key re-ids, and the
-    // touchedLessons coverage inside every thread remaps into the new namespace
+    // thread INTERNALS remap into the new namespace too — touchedLessons
+    // coverage in BOTH arms (a lesson-key group's coverage held dead
+    // old-id entries that re-appended alongside the new ones), and
+    // reviewState.lessonId (a restored review thread was otherwise
+    // unaddressable: reviewThreadOf matched nothing and a fresh kickoff
+    // minted a duplicate).
     entry.lessonThreads = entry.lessonThreads.map(([k, v]) => {
-      if (!isCourseOwnerKey(k)) return [remap(k), v]
       for (const t of v.threads) {
         if (t.touchedLessons !== undefined) t.touchedLessons = t.touchedLessons.map(remap)
+        if (t.reviewState !== undefined) t.reviewState = { ...t.reviewState, lessonId: remap(t.reviewState.lessonId) }
       }
+      if (!isCourseOwnerKey(k)) return [remap(k), v]
       return [`course:${id}`, v]
     })
     entry.lessonSessions = entry.lessonSessions.map(([k, v]) => [remap(k), v])
@@ -828,7 +848,7 @@ export function restoreCourse(state: LearningState, courseId: string): CourseSta
  */
 export function findCourse(state: LearningState, courseId: string): CourseState {
   const course = state.courses.find(c => c.id === courseId)
-  if (!course) throw new Error(`lookatstudy-plugin: unknown course id ${JSON.stringify(courseId)}`)
+  if (!course) throw new StateOpError('not_found', `lookatstudy-plugin: unknown course id ${JSON.stringify(courseId)}`)
   return course
 }
 
@@ -853,7 +873,7 @@ export function findLesson(state: LearningState, lessonId: string): LessonRef {
       return { course, section: section!, lesson }
     }
   }
-  throw new Error(`lookatstudy-plugin: unknown lesson id ${JSON.stringify(lessonId)}`)
+  throw new StateOpError('not_found', `lookatstudy-plugin: unknown lesson id ${JSON.stringify(lessonId)}`)
 }
 
 /**
@@ -990,7 +1010,7 @@ function applyProgression(ref: LessonRef, now: Date): Progression {
 }
 
 /** Full result of recording one graded answer. */
-export interface AnswerResult {
+interface AnswerResult {
   ref: LessonRef
   concept: { title: string; mastery: number } | null
   prevMastery: number
@@ -1378,22 +1398,98 @@ export function setCourseThreadScope(state: LearningState, courseId: string, sco
   const prev: ThreadScope = course.threadScope === 'course' ? 'course' : 'lesson'
   if (prev === scope) return
   course.threadScope = scope
-  // 0.24.1: ADOPT the live conversation across the flip (owner round — the
-  // flag alone only affected FUTURE mints, so enabling course scope at the
-  // first lesson left the course group empty and the second lesson minted
-  // yet another session). The focused lesson's group moves wholesale into
-  // the course key (and symmetrically back), carrying titles, sediment, and
-  // touchedLessons; an occupied target or an empty source skips the move.
   const courseKey = `course:${courseId}`
-  const focusLessonId = state.focus?.lessonId ?? null
-  if (focusLessonId === null || !course.sections.some(s => s.lessons.some(l => l.id === focusLessonId))) return
-  const lessonKey = focusLessonId
-  const src = scope === 'course' ? state.lessonThreads[lessonKey] : state.lessonThreads[courseKey]
-  const dst = scope === 'course' ? state.lessonThreads[courseKey] : state.lessonThreads[lessonKey]
-  if (src === undefined || src.threads.length === 0) return
-  if (dst !== undefined && (dst.active !== null || dst.threads.length > 0)) return
-  state.lessonThreads[scope === 'course' ? courseKey : lessonKey] = src
-  delete state.lessonThreads[scope === 'course' ? lessonKey : courseKey]
+  if (scope === 'course') {
+    // 0.24.1: ADOPT the live conversation across the lesson→course flip —
+    // the focused lesson's group moves wholesale into the course key,
+    // carrying titles, sediment, and touchedLessons; an occupied target or
+    // an empty source skips the move (the flag alone only affected FUTURE
+    // mints, so enabling course scope at the first lesson used to leave the
+    // course group empty while the second lesson minted yet another session).
+    const focusLessonId = state.focus?.lessonId ?? null
+    if (focusLessonId === null || !course.sections.some(s => s.lessons.some(l => l.id === focusLessonId))) return
+    const src = state.lessonThreads[focusLessonId]
+    const dst = state.lessonThreads[courseKey]
+    if (src === undefined || src.threads.length === 0) return
+    if (dst !== undefined && (dst.active !== null || dst.threads.length > 0)) return
+    state.lessonThreads[courseKey] = src
+    delete state.lessonThreads[focusLessonId]
+    return
+  }
+  // course→lesson flip: the course group's threads RE-HOME to their owner
+  // lesson's key (upstream v0.4→v0.5: a thread BELONGS to its node — the
+  // old wholesale move stranded every other lesson's sediment under the
+  // focused lesson's group, leaving review threads there unaddressable).
+  rehomeCourseGroupToLessons(state, course, courseKey)
+}
+
+/** Owner lesson of a migrated thread: review threads by their round's
+ *  lessonId, chat threads by the lesson they were minted through
+ *  (touchedLessons[0]). */
+function threadOwnerLesson(t: LessonThreadMeta): string | null {
+  return t.reviewState?.lessonId ?? t.touchedLessons?.[0] ?? null
+}
+
+/** Merge `t` into a destination group, deduping by thread id (the fresher
+ *  lastAt wins — legacy states can carry the same host session twice). */
+function mergeThreadInto(dst: LessonThreadGroup, t: LessonThreadMeta): void {
+  const dup = dst.threads.findIndex(x => x.id === t.id)
+  if (dup !== -1) {
+    const cur = dst.threads[dup]!
+    if (t.lastAt > cur.lastAt) dst.threads[dup] = t
+    return
+  }
+  dst.threads.push(t)
+}
+
+/** Roll a group's active pointer to its freshest live thread (or null). */
+function refreshActive(group: LessonThreadGroup): void {
+  const live = group.threads.filter(t => t.status !== 'archived')
+  group.active = live.length > 0 ? live.reduce((a, b) => (a.lastAt > b.lastAt ? a : b)).id : null
+}
+
+/**
+ * course→lesson flip, the sediment half: bucket the course-key group's
+ * threads by owner lesson and merge each bucket into that lesson's own
+ * lesson-key group (creating it when absent). Threads with no resolvable
+ * owner stay at the course key (never lost). Afterwards every one of the
+ * course's lesson mirrors naming a thread that is NOT in its own group is a
+ * dead reference — re-point it at the group's active (or drop it).
+ */
+function rehomeCourseGroupToLessons(state: LearningState, course: CourseState, courseKey: string): void {
+  const group = state.lessonThreads[courseKey]
+  if (group === undefined || group.threads.length === 0) return
+  const lessonIds = new Set(course.sections.flatMap(s => s.lessons.map(l => l.id)))
+  const focusLessonId = state.focus?.lessonId !== undefined && lessonIds.has(state.focus.lessonId) ? state.focus.lessonId : null
+  const buckets = new Map<string, LessonThreadMeta[]>()
+  const unowned: LessonThreadMeta[] = []
+  for (const t of group.threads) {
+    const owner = threadOwnerLesson(t)
+    if (owner === null || !lessonIds.has(owner)) { unowned.push(t); continue }
+    const bucket = buckets.get(owner)
+    if (bucket === undefined) buckets.set(owner, [t])
+    else bucket.push(t)
+  }
+  if (buckets.size === 0) return
+  for (const [owner, threads] of buckets) {
+    const dst = state.lessonThreads[owner] ?? { active: null, threads: [] }
+    for (const t of threads) mergeThreadInto(dst, t)
+    refreshActive(dst)
+    state.lessonThreads[owner] = dst
+  }
+  if (unowned.length === 0) delete state.lessonThreads[courseKey]
+  else { state.lessonThreads[courseKey] = { active: null, threads: unowned }; refreshActive(state.lessonThreads[courseKey]!) }
+  // dead mirrors after the split (lesson scope keeps exact mirrors)
+  for (const section of course.sections) {
+    for (const lesson of section.lessons) {
+      const mirror = state.lessonSessions[lesson.id]
+      if (mirror === undefined) continue
+      const g = state.lessonThreads[lesson.id]
+      if (g !== undefined && g.threads.some(t => t.id === mirror)) continue
+      if (g !== undefined && g.active !== null) state.lessonSessions[lesson.id] = g.active
+      else delete state.lessonSessions[lesson.id]
+    }
+  }
 }
 
 /**
@@ -1506,6 +1602,16 @@ export function activeThreadOf(state: LearningState, lessonId: string): LessonTh
  */
 export function openReviewRound(state: LearningState, lessonId: string, sessionId: string, now: Date): LessonThreadMeta {
   const { key } = ownerKeyFor(state, lessonId)
+  // Review threads are per-lesson even in the shared course-scope group
+  // (tests/upstream-v39-v41.ts pins it). A handed-in session that already
+  // belongs to ANOTHER lesson's round must not be re-pointed: the stale
+  // round's lastOutcome would become this lesson's continuity line and the
+  // old lesson's reviewThreadOf would return null forever. Refuse — the
+  // client's lookup keys on the discriminator and mints a fresh session.
+  const existing = ownerGroupOf(state, lessonId)?.threads.find(t => t.id === sessionId)
+  if (existing !== undefined && existing.reviewState !== undefined && existing.reviewState.lessonId !== lessonId) {
+    throw new StateOpError('conflict', `lookatstudy-plugin: session ${JSON.stringify(sessionId)} is already the review thread of another lesson (${JSON.stringify(existing.reviewState.lessonId)}) — mint a new thread for this round`)
+  }
   const group = bindLessonThread(state, lessonId, sessionId, undefined, 'review')
   const thread = group.threads.find(t => t.id === sessionId)
   if (thread === undefined) throw new Error(`lookatstudy-plugin: review thread ${JSON.stringify(sessionId)} missing after bind`)
@@ -1598,6 +1704,11 @@ export function completeLesson(
   now: Date,
 ): { ref: LessonRef; unlocked: Array<{ id: string; title: string }>; dueAt: string; courseComplete: boolean } {
   const ref = findLesson(state, lessonId)
+  if (ref.lesson.kind === 'exam') {
+    // Same C15 discipline as attemptLesson/proposeMastery: exams never
+    // graduate through the study machine.
+    throw new Error(`lookatstudy-plugin: exam node ${JSON.stringify(lessonId)} never enters the study state machine (exams settle through their own attempt flow)`)
+  }
   if (ref.lesson.status === 'locked') {
     throw new Error(`lookatstudy-plugin: lesson ${JSON.stringify(lessonId)} is locked; complete earlier lessons first`)
   }
@@ -1814,6 +1925,13 @@ export function pinNote(state: LearningState, lessonId: string, noteId: string, 
  */
 export function proposeMastery(state: LearningState, lessonId: string, rationale: string, now: Date): MasteryProposal {
   const ref = findLesson(state, lessonId)
+  // Audit C15 sibling: exam nodes never enter the study state machine — every
+  // other mutator refuses them, and without this guard the proposal path was
+  // the one door that could graduate an exam node (unreachable back out:
+  // revoke keeps the status axis).
+  if (ref.lesson.kind === 'exam') {
+    throw new Error(`lookatstudy-plugin: exam node ${JSON.stringify(lessonId)} never enters the study state machine (mastery proposals target study lessons; exams settle through their own attempt flow)`)
+  }
   if (ref.lesson.status === 'locked') {
     throw new Error(`lookatstudy-plugin: lesson ${JSON.stringify(lessonId)} is locked`)
   }
@@ -1972,7 +2090,7 @@ export function resolveProfileProposal(state: LearningState, proposalId: string,
     // updatedAtAtApply pins the stamp for the revoke conflict check: any later
     // change to it means a hand edit (or another apply) followed this apply.
     const profileBefore = { ...(state.profile ?? emptyProfile()) }
-    state.profile = applyProfilePatch(state.profile ?? emptyProfile(), proposal.patch)
+    state.profile = applyProfilePatch(state.profile ?? emptyProfile(), proposal.patch, now)
     // Pin the stamp the APPLY itself left — a later hand edit re-stamps and
     // the revoke conflict check compares against exactly this value.
     proposal.appliedSnapshot = { profileBefore, updatedAtAtApply: state.profile.updatedAt }
@@ -2018,10 +2136,10 @@ export function endReviewSession(
 ): { lessonId: string; lessonTitle: string; intervalDays: number; nextDueAt: string; xp: { totalXp: number; todayXp: number; streak: LearningState['streak'] }; nextDue: DueReview | null } {
   const thread = reviewThreadOf(state, lessonId)
   if (thread === null) {
-    throw new Error(`lookatstudy-plugin: lesson ${JSON.stringify(lessonId)} has no review session — start one from the review entry first`)
+    throw new StateOpError('not_found', `lookatstudy-plugin: lesson ${JSON.stringify(lessonId)} has no review session — start one from the review entry first`)
   }
   if (thread.reviewState?.open !== true) {
-    throw new Error(`lookatstudy-plugin: this review round is already settled — do not call study_end_review_session again (just answer normally)`)
+    throw new StateOpError('conflict', `lookatstudy-plugin: this review round is already settled — do not call study_end_review_session again (just answer normally)`)
   }
   const schedule = recordReview(state, lessonId, quality as ReviewQuality, now)
   const xpKind = quality >= 4 ? XP_CORRECT : quality <= 2 ? XP_WRONG : 0
@@ -2065,17 +2183,17 @@ export function endReviewSession(
  */
 export function revokeProposal(state: LearningState, proposalId: string, now: Date): MasteryProposal {
   const proposal = state.proposals.find(p => p.id === proposalId)
-  if (proposal === undefined) throw new Error(`lookatstudy-plugin: unknown proposal id ${JSON.stringify(proposalId)}`)
+  if (proposal === undefined) throw new StateOpError('not_found', `lookatstudy-plugin: unknown proposal id ${JSON.stringify(proposalId)}`)
   if (proposal.status !== 'applied') {
-    throw new Error(`lookatstudy-plugin: proposal ${JSON.stringify(proposalId)} is ${proposal.status}, not applied — only an applied proposal can be revoked`)
+    throw new StateOpError('conflict', `lookatstudy-plugin: proposal ${JSON.stringify(proposalId)} is ${proposal.status}, not applied — only an applied proposal can be revoked`)
   }
   const conflict = state.proposals.find(p => p.lessonId === proposal.lessonId && p.status === 'applied' && p.id !== proposal.id && (p.appliedAt ?? '') > (proposal.appliedAt ?? ''))
   if (conflict !== undefined) {
-    throw new Error(`lookatstudy-plugin: a later applied proposal (${conflict.id}) exists on this lesson — revoke that one first`)
+    throw new StateOpError('conflict', `lookatstudy-plugin: a later applied proposal (${conflict.id}) exists on this lesson — revoke that one first`)
   }
   const snap = proposal.appliedSnapshot
   if (snap === undefined) {
-    throw new Error(`lookatstudy-plugin: proposal ${JSON.stringify(proposalId)} predates revocation snapshots and cannot be reverted`)
+    throw new StateOpError('unprocessable', `lookatstudy-plugin: proposal ${JSON.stringify(proposalId)} predates revocation snapshots and cannot be reverted`)
   }
   const ref = findLesson(state, proposal.lessonId)
   ref.lesson.mastery = snap.mastery
@@ -2107,17 +2225,17 @@ export function revokeProposal(state: LearningState, proposalId: string, now: Da
 export function revokeProfileProposal(state: LearningState, proposalId: string, now: Date): ProfileProposal {
   state.profileProposals ??= []
   const proposal = state.profileProposals.find(p => p.id === proposalId)
-  if (proposal === undefined) throw new Error(`lookatstudy-plugin: unknown profile proposal id ${JSON.stringify(proposalId)}`)
+  if (proposal === undefined) throw new StateOpError('not_found', `lookatstudy-plugin: unknown profile proposal id ${JSON.stringify(proposalId)}`)
   if (proposal.status !== 'applied') {
-    throw new Error(`lookatstudy-plugin: profile proposal ${JSON.stringify(proposalId)} is ${proposal.status}, not applied — only an applied proposal can be revoked`)
+    throw new StateOpError('conflict', `lookatstudy-plugin: profile proposal ${JSON.stringify(proposalId)} is ${proposal.status}, not applied — only an applied proposal can be revoked`)
   }
   const stampNow = (state.profile ?? emptyProfile()).updatedAt
   const stampAtApply = proposal.appliedSnapshot?.updatedAtAtApply
   if (stampAtApply !== undefined && stampNow !== stampAtApply) {
-    throw new Error(`lookatstudy-plugin: the profile was hand-edited after this proposal applied — revoking would overwrite newer human input`)
+    throw new StateOpError('conflict', `lookatstudy-plugin: the profile was hand-edited after this proposal applied — revoking would overwrite newer human input`)
   }
   if (proposal.appliedSnapshot === undefined) {
-    throw new Error(`lookatstudy-plugin: profile proposal ${JSON.stringify(proposalId)} predates revocation snapshots and cannot be reverted`)
+    throw new StateOpError('unprocessable', `lookatstudy-plugin: profile proposal ${JSON.stringify(proposalId)} predates revocation snapshots and cannot be reverted`)
   }
   state.profile = { ...proposal.appliedSnapshot.profileBefore }
   proposal.status = 'revoked'
@@ -2136,7 +2254,10 @@ export function revokeProfileProposal(state: LearningState, proposalId: string, 
  * @returns the updated profile.
  */
 export function saveProfileEdit(state: LearningState, patch: LearnerProfilePatch & { motiveStage?: MotiveStage | null }, now: Date): LearnerProfile {
-  const merged = applyProfilePatch(state.profile ?? emptyProfile(), patch)
+  // the stamp rides the caller's now (applyProfilePatch defaults to the wall
+  // clock) — the arbitration compares updatedAt against proposal.createdAt,
+  // so an ignored parameter here made the ordering wall-raced
+  const merged = applyProfilePatch(state.profile ?? emptyProfile(), patch, now)
   state.profile = patch.motiveStage !== undefined ? { ...merged, motiveStage: patch.motiveStage } : merged
   return state.profile
 }
@@ -2156,6 +2277,11 @@ export function recordReview(
   now: Date,
 ): { ref: LessonRef; intervalDays: number; repetitions: number; easeFactor: number; dueAt: string } {
   const ref = findLesson(state, lessonId)
+  if (ref.lesson.kind === 'exam') {
+    // Defense in depth: an exam node could only carry an sm2 schedule if some
+    // past hole graduated it — never write review history into that state.
+    throw new Error(`lookatstudy-plugin: exam node ${JSON.stringify(lessonId)} never enters the study state machine (review sessions target study lessons)`)
+  }
   if (!ref.lesson.sm2) {
     throw new Error(`lookatstudy-plugin: lesson ${JSON.stringify(lessonId)} has no review schedule; complete it first`)
   }
@@ -2172,7 +2298,7 @@ export function recordReview(
 }
 
 /** One due review item, flattened for tool output. */
-export interface DueReview {
+interface DueReview {
   lessonId: string
   courseId: string
   courseTitle: string
@@ -2210,7 +2336,7 @@ export function dueReviews(state: LearningState, courseId: string | undefined, n
 }
 
 /** Aggregate course progress for listings. */
-export interface CourseSummary {
+interface CourseSummary {
   courseId: string
   title: string
   source: CourseSource
@@ -2309,7 +2435,7 @@ export function starterPrompts(lessonTitle: string): Array<{ label: string; mess
 }
 
 /** Structured learner snapshot for prompt injection (one home, pure read). */
-export interface LearnerSnapshot {
+interface LearnerSnapshot {
   focus: { lessonId: string; courseId: string; courseTitle: string; lessonTitle: string; masteryPct: number | null; status: LessonStatus } | null
   strategy: string | null
   concepts: ConceptView[] | null
@@ -2375,7 +2501,7 @@ function tryFindLesson(state: LearningState, lessonId: string): LessonRef | null
  * tutor already sees it), so state contributes the persisted traces only.
  * Pure read; the caller advances the watermark on gather.
  */
-export interface ConsolidationWindow {
+interface ConsolidationWindow {
   since: string | null
   entries: Array<{ lessonId: string; lessonTitle: string; kind: 'friction' | 'practice'; category?: string; text: string; at: string }>
   counts: { friction: number; practice: number }
@@ -2450,7 +2576,7 @@ export function noteXpActivity(
  * Returns matches with a snippet around the first keyword hit in the body.
  * Pure read.
  */
-export interface LessonSearchHit {
+interface LessonSearchHit {
   courseId: string
   courseTitle: string
   lessonId: string

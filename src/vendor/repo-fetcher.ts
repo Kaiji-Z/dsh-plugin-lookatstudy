@@ -3,6 +3,11 @@
 // AbortSignal with a single-settle guard, the GitHub tree scan gets a 240s deadline, and a jsDelivr data API full-tree
 // fallback covers Tree API failures. Plus one plugin-side test seam (setHttpsGetOverride) keeping tree-API calls
 // offline in tests. Everything else verbatim from upstream main.
+// Plugin-side patches (2026-12 audit, marked 本地补丁 2/3 at the site): httpsGet decodes the body with
+// setEncoding('utf8') — per-chunk d.toString() turned CJK path bytes split across a chunk boundary into
+// U+FFFD, silently corrupting tree paths (the root of the Chinese-repo 404 chains); and a synchronous
+// https.get throw no longer leaves the deadline/abort closures touching an uninitialized req (an
+// uncaught ReferenceError with a promise that never settled).
 /**
  * 仓库导入器 —— 从学习型 GitHub 仓库构建课程结构。
  *
@@ -607,25 +612,38 @@ export function httpsGet(
     };
     // 取消信号:与 deadline 同权 —— req.destroy() 撕掉在飞 socket,
     // 240s 的树扫描被取消时立即返回,不等传输自然结束。
-    const onAbort = () => { req.destroy(); done({ ok: false, error: "aborted" }); };
+    // 本地补丁 2:闭包里的 req 改可空(?.)——https.get 同步抛(URL 非法)时
+    // req 尚未初始化,武装着的 deadline/abort 定时器随后触发会变成
+    // uncaught ReferenceError 且 promise 永不落定。
+    let req: import("node:http").ClientRequest | null = null;
+    const onAbort = () => { req?.destroy(); done({ ok: false, error: "aborted" }); };
     opts.signal?.addEventListener("abort", onAbort, { once: true });
     // 硬性总截止:覆盖 DNS/建连/TLS 握手/响应体全阶段。仅靠 socket 空闲超时
     // 兜不住"TCP 通了但 TLS 卡死"(实测 fastgithub 半死态:progress 卡 700s+,
     // 20s idle timeout 被底层活动不断重置,永不触发)。
     const deadline = setTimeout(() => {
-      req.destroy();
+      req?.destroy();
       done({ ok: false, error: "deadline" });
     }, opts.deadlineMs ?? 25_000);
-    const req = https.get(url, {
-      headers: { "User-Agent": "lookatstudy-import", ...opts.headers },
-      rejectUnauthorized: opts.rejectUnauthorized ?? true,
-      timeout: 20000,
-    }, (res) => {
-      let body = "";
-      res.on("data", (d: Buffer) => { body += d.toString(); });
-      res.on("end", () => done({ ok: res.statusCode === 200, status: res.statusCode, body }));
-      res.on("error", (e: Error) => done({ ok: false, status: res.statusCode, error: e.message }));
-    });
+    try {
+      req = https.get(url, {
+        headers: { "User-Agent": "lookatstudy-import", ...opts.headers },
+        rejectUnauthorized: opts.rejectUnauthorized ?? true,
+        timeout: 20000,
+      }, (res) => {
+        // 本地补丁 3:setEncoding 让 StringDecoder 携带跨块的多字节残序 —
+        // 逐块 d.toString() 会把块边界上的 CJK 路径字符换成 U+FFFD,树路径
+        // 静默损坏(中文仓库整条 404 链的根源)。
+        res.setEncoding("utf8");
+        let body = "";
+        res.on("data", (d: string) => { body += d; });
+        res.on("end", () => done({ ok: res.statusCode === 200, status: res.statusCode, body }));
+        res.on("error", (e: Error) => done({ ok: false, status: res.statusCode, error: e.message }));
+      });
+    } catch (e) {
+      done({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      return;
+    }
     req.on("error", (e: Error) => done({ ok: false, error: e.message }));
     req.on("timeout", () => { req.destroy(); done({ ok: false, error: "timeout" }); });
   });

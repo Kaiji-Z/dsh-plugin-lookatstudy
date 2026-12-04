@@ -1,6 +1,6 @@
 /** Live probes for the CanvasStage fixes (#12 modal flicker + #10-followup
- * board collapse). Runs against a booted web-lks profile (the cloned
- * web-lks2 on 3082) — NEVER part of pnpm run verify.
+ * board collapse). Runs against the booted web-lks profile on 3081 — NEVER
+ * part of pnpm run verify.
  *   A) the diagram 放大查看 modal: mermaid svg mounts exactly ONCE (the raw
  *      ref-callback used to re-render it on every 3s panel poll tick) and the
  *      stage-content rect stays stable across >= 2 poll ticks (sample 7s).
@@ -8,7 +8,7 @@
  *      diagram-staged lesson and the compare_table-staged lesson (0.22.1
  *      measured tens of px — fit-content wrapping a width:100% table).
  *   C) the −/%/fit/+ toolbar still works in both the modal and the board.
- * Usage: node scripts/probe-canvasstage.mjs <token> [--url http://127.0.0.1:3082] */
+ * Usage: node scripts/probe-canvasstage.mjs <token> [--url http://127.0.0.1:3081] */
 import { createRequire } from 'node:module'
 
 const token = process.argv[2]
@@ -17,7 +17,7 @@ if (token === undefined || token === '') {
   process.exit(2)
 }
 const baseIdx = process.argv.indexOf('--url')
-const base = baseIdx > 0 ? process.argv[baseIdx + 1] : 'http://127.0.0.1:3082'
+const base = baseIdx > 0 ? process.argv[baseIdx + 1] : 'http://127.0.0.1:3081'
 const argAfter = (flag) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : undefined }
 // lesson ids printed by probe-canvasstage-seed.mjs (the slug is minted at seed
 // time and depends on the live shared state's collisions — never hardcode)

@@ -11,7 +11,7 @@
 
 import { createHash } from 'node:crypto'
 
-export type ArtifactType = 'quiz' | 'guess' | 'compare_table' | 'code_walkthrough' | 'concept_map' | 'diagram'
+type ArtifactType = 'quiz' | 'guess' | 'compare_table' | 'code_walkthrough' | 'concept_map' | 'diagram'
 
 /** One recorded artifact (state.json's canvas row). */
 export interface StudyArtifact {
@@ -48,7 +48,7 @@ export interface SanitizeResult {
 }
 
 /** The quiz payload after sanitization (structural mirror of upstream QuizData). */
-export interface QuizArtifactData {
+interface QuizArtifactData {
   artifactType: 'quiz'
   title: string
   questions: Array<{ prompt: string; options: string[]; answer: number; explanation: string }>
@@ -156,7 +156,9 @@ export function sanitizeCompareTable(raw: unknown): SanitizeResult {
     else warnings.push(`row dropped (${cells.length} cells ≠ ${headers.length} headers)`)
   }
   if (rows.length === 0) throw new Error(`lookatstudy-plugin: compare_table has no usable rows (${warnings.join('; ')})`)
-  return { data: { artifactType: 'compare_table', title, headers, rows }, warnings }
+  const data: Record<string, unknown> = { artifactType: 'compare_table', title, headers, rows }
+  if (warnings.length > 0) data.warnings = warnings
+  return { data, warnings }
 }
 
 /** Sanitize a mermaid diagram (type + non-empty code). */
@@ -191,5 +193,7 @@ export function sanitizeCodeWalkthrough(raw: unknown): SanitizeResult {
     annotations.push({ lineStart, lineEnd, note })
   }
   if (annotations.length === 0) throw new Error(`lookatstudy-plugin: code_walkthrough has no usable annotations (${warnings.join('; ')})`)
-  return { data: { artifactType: 'code_walkthrough', title, language, code, annotations }, warnings }
+  const data: Record<string, unknown> = { artifactType: 'code_walkthrough', title, language, code, annotations }
+  if (warnings.length > 0) data.warnings = warnings
+  return { data, warnings }
 }

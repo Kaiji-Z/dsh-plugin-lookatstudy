@@ -43,7 +43,7 @@ const CENTER_COLUMN_SELECTOR = '[data-pane="conversation"], [class*="centerCol"]
  * row lives in below the host's 768px drawer breakpoint (dsh 0.2.2+). Returns
  * whether anything was closed.
  */
-export type DrawerCloser = (frame: HTMLElement) => boolean
+type DrawerCloser = (frame: HTMLElement) => boolean
 
 /**
  * The DOM fallback closer: the drawer mask carries the host's own close
@@ -145,7 +145,7 @@ const STUDY_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" 
 
 /** The shell surface handle: dispose unmounts everything, close yields the
  * center column back, suppressHandBack wraps internal session opens. */
-export interface StudyShellHandle {
+interface StudyShellHandle {
   dispose(): void
   close(): void
   /** Run `fn` without the session-change hand-back firing (internal opens). */
@@ -373,7 +373,7 @@ export function mountStudyShell(
 }
 
 /** Whether a session change should hand the center column back (suppressible). */
-export function shouldHandBack(suppressed: boolean, wasHydration: boolean): boolean {
+function shouldHandBack(suppressed: boolean, wasHydration: boolean): boolean {
   return !suppressed && !wasHydration
 }
 

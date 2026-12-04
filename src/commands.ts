@@ -12,17 +12,17 @@
  * @module dsh-plugin-lookatstudy/commands
  */
 
-import { ZH } from './client/locale.ts'
+import { ZH, EN } from './client/locale.ts'
 import type { DashboardStore } from './dashboard.ts'
 
 /** Structural `CommandInvocation` (the fields this handler consumes). */
-export interface CommandInvocationFace {
+interface CommandInvocationFace {
   readonly agent: { followup(message: unknown): void }
   readonly rawInput: string
 }
 
 /** Structural `CommandResult`. */
-export type CommandResultFace =
+type CommandResultFace =
   | { readonly kind: 'success'; readonly text?: string }
   | { readonly kind: 'error'; readonly text: string }
 
@@ -37,7 +37,7 @@ export interface CommandsServiceFace {
 }
 
 /** Wiring shared with the dashboard routes. */
-export interface StudyCommandDeps {
+interface StudyCommandDeps {
   store: DashboardStore
   /** Applies an activation flip to the host surface (tool registry sync). */
   onActiveChange: (active: boolean) => void
@@ -54,9 +54,16 @@ function userMessage(text: string): { id: string; role: 'user'; content: Array<{
   })
 }
 
-/** The model-facing kickoff (the hero button's prompt; the tutor replies in the learner's own language). */
-export function studyKickoffPrompt(): string {
-  return ZH['prompt.kickoff']!
+/**
+ * The model-facing kickoff (the hero button's prompt). Picks the dictionary by
+ * the persisted interface language — the ZH literal used to serve every host,
+ * so an en host queued Chinese copy (the EN key was unreachable dead text).
+ * The tutor still replies in the learner's own language regardless.
+ * @param interfaceLang - the store's interfaceLang ('' /undefined → zh default).
+ */
+export function studyKickoffPrompt(interfaceLang?: string): string {
+  const dict = interfaceLang !== undefined && !interfaceLang.toLowerCase().startsWith('zh') ? EN : ZH
+  return dict['prompt.kickoff']!
 }
 
 /** Execute `/study [<text>]` against the live store. Pure over the deps; no HTTP. */
@@ -69,7 +76,7 @@ export function executeStudyCommand(deps: StudyCommandDeps, invocation: CommandI
     // exist before the queued prompt reaches the model.
     deps.onActiveChange(true)
   }
-  const text = invocation.rawInput.trim() === '' ? studyKickoffPrompt() : invocation.rawInput.trim()
+  const text = invocation.rawInput.trim() === '' ? studyKickoffPrompt(state.interfaceLang) : invocation.rawInput.trim()
   invocation.agent.followup(userMessage(text))
   return { kind: 'success', text: '学习模式已就位 — 回复马上开始;点上方「学习」页签进入学习界面 / Study mode is on — open the Study tab above for the study UI.' }
 }

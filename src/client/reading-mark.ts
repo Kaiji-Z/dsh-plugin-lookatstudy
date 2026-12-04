@@ -119,7 +119,7 @@ function offsetsToRange(model: TextModel, start: number, end: number): Range | n
 }
 
 const READING_HIGHLIGHT_NAME = 'lks-reading'
-export const READING_MARK_CLASS = 'lks14-reading-mark'
+const READING_MARK_CLASS = 'lks14-reading-mark'
 const readingCursors = new WeakMap<HTMLElement, number>()
 
 /** Drop the registry highlight outright (unmount/stop; DOM may be gone). */

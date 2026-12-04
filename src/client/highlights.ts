@@ -8,7 +8,7 @@
  */
 
 /** One prose text node mapped into the model's coordinate space. */
-export interface ModelNode<T = unknown> {
+interface ModelNode<T = unknown> {
   readonly node: T
   readonly start: number
   readonly end: number
@@ -102,7 +102,7 @@ export function getTextModel(container: HTMLElement, opts?: { includeMarks?: boo
 }
 
 /** The mark class applied to persisted highlights (DOM fallback channel only). */
-export const HIGHLIGHT_MARK = 'lks-hl'
+const HIGHLIGHT_MARK = 'lks-hl'
 
 /**
  * Persistent-note highlight registry name — the CSS Custom Highlight API
@@ -122,17 +122,30 @@ export function supportsHighlightMarks(): boolean {
   )
 }
 
-/** Live note ranges: quote → Range. CSS.highlights is a document-level
- *  singleton, so every container shares one Highlight; dead ranges (nodes
- *  detached by a re-render of the source) are pruned on rebuild so the map
- *  cannot grow without bound. */
+/** Live note ranges: `${containerKey}\u0000${quote}` → Range. CSS.highlights
+ *  is a document-level singleton, so every container's ranges share one
+ *  Highlight — keys are PER CONTAINER (the prose and the chat stream both
+ *  register the same quote text; a global quote key made the two effects
+ *  steal the slot from each other, flip-flopping the highlight on every
+ *  redraw). Dead ranges (nodes detached by a re-render of the source) are
+ *  pruned on rebuild so the map cannot grow without bound. */
 const liveNoteRanges = new Map<string, Range>()
 const noteRangeOwners = new WeakMap<HTMLElement, Set<string>>()
+let containerSeq = 0
+const containerIds = new WeakMap<HTMLElement, string>()
+function containerKey(container: HTMLElement): string {
+  let id = containerIds.get(container)
+  if (id === undefined) {
+    id = `c${String(containerSeq++)}`
+    containerIds.set(container, id)
+  }
+  return id
+}
 
 function rebuildNoteHighlight(): void {
   const cssLike = CSS as unknown as { highlights?: Map<string, unknown> }
-  for (const [quote, r] of liveNoteRanges) {
-    if (!r.startContainer.isConnected) liveNoteRanges.delete(quote)
+  for (const [key, r] of liveNoteRanges) {
+    if (!r.startContainer.isConnected) liveNoteRanges.delete(key)
   }
   try {
     if (liveNoteRanges.size === 0) cssLike.highlights?.delete(NOTE_HIGHLIGHT_NAME)
@@ -145,7 +158,7 @@ function rebuildNoteHighlight(): void {
  * and wrap the covering segments in marks. Returns the created marks.
  * (The DOM fallback channel — only reached when the Highlight API is absent.)
  */
-export function wrapRange(model: TextModel<Text>, start: number, end: number): HTMLElement[] {
+function wrapRange(model: TextModel<Text>, start: number, end: number): HTMLElement[] {
   const marks: HTMLElement[] = []
   for (const seg of planSegments(model.nodes, start, end)) {
     const entry = model.nodes[seg.index]!
@@ -176,22 +189,27 @@ export function wrapRange(model: TextModel<Text>, start: number, end: number): H
 export function applyHighlights(container: HTMLElement, quotes: readonly string[]): number {
   let applied = 0
   if (supportsHighlightMarks()) {
+    const owner = containerKey(container)
     const owned = noteRangeOwners.get(container)
-    if (owned !== undefined) for (const quote of owned) liveNoteRanges.delete(quote)
-    const hits = new Map<string, Range>()
+    if (owned !== undefined) for (const key of owned) liveNoteRanges.delete(key)
+    // one model build per apply — the registry path never mutates the DOM, so
+    // every quote locates against the SAME model (the fallback path below
+    // must keep its per-quote walk: wrapRange splits text nodes)
+    const model = getTextModel(container)
+    const hits = new Set<string>()
     for (const quote of quotes) {
       const trimmed = quote.trim()
       if (trimmed.length < 2) continue
-      const model = getTextModel(container)
       const located = locateInModel(model, trimmed, undefined)
       if (located === null) continue
       const range = offsetsToRange(model, located.start, located.end)
       if (range === null) continue
-      hits.set(trimmed, range)
-      liveNoteRanges.set(trimmed, range)
+      const key = `${owner}\u0000${trimmed}`
+      hits.add(key)
+      liveNoteRanges.set(key, range)
       applied += 1
     }
-    noteRangeOwners.set(container, new Set(hits.keys()))
+    noteRangeOwners.set(container, hits)
     rebuildNoteHighlight()
     return applied
   }

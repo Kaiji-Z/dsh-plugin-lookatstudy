@@ -29,9 +29,8 @@ import { renderDesignBrief, type PendingDesign } from '../src/import-design.ts'
 import { tutorCoreText, snapshotSectionText, profileSectionText as surfaceProfileSection } from '../src/surface.ts'
 import { feedRows, type FeedWindow } from '../src/client/session-feed.ts'
 import { supportsHighlightMarks, NOTE_HIGHLIGHT_NAME, locateInModel } from '../src/client/highlights.ts'
-import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
-
-const exec = { signal: new AbortController().signal } as unknown as ToolRunContext
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { runTool as run } from './helpers.ts'
 
 /** One-course fixture: 2 sections × 2 study lessons + the S1 exam node. */
 function fixture(): { state: LearningState; course: CourseState } {
@@ -46,12 +45,6 @@ function fixture(): { state: LearningState; course: CourseState } {
 
 function toolsFor(state: LearningState, deps: Parameters<typeof studyTools>[1] = {}): Map<string, ToolDefinition> {
   return new Map(studyTools({ get: () => state, save: () => {} }, deps).map(t => [t.name, t]))
-}
-
-async function run(byName: Map<string, ToolDefinition>, name: string, args: Record<string, unknown> = {}): Promise<any> {
-  const tool = byName.get(name)
-  assert.ok(tool, `tool ${name} registered`)
-  return tool.execute(args, exec)
 }
 
 /* ── ① progression boundary: nextLessonAfter (upstream v0.37 shared/next-lesson.ts) ── */
@@ -312,36 +305,35 @@ test('surface gating: the profile section renders only while active', () => {
   assert.equal(surfaceProfileSection(state), '')
 })
 
-test('profile proposals: pending replace, apply merges, hand-edit arbitrates stale, resolve sediment caps', async () => {
+test('profile proposals: pending replace, apply merges, hand-edit arbitrates stale, resolve sediment caps', () => {
   const { state } = fixture()
-  // Real-clock pacing (2ms steps): the arbitration compares the profile's
-  // updatedAt against the proposal's createdAt, so ordering must be real.
-  const tick = (): Promise<void> => new Promise(r => { setTimeout(r, 2) })
+  // Constructed dates that DOMINATE the real clock where the ordering
+  // matters — applyProfilePatch stamps updatedAt with the internal wall
+  // clock, so pure fixed timestamps cannot control the arbitration, and the
+  // old 2ms-setTimeout pacing collapsed to equal milliseconds on coalescing
+  // Windows timers (the flake). `edit = now+1s` beats the proposal's
+  // createdAt by construction; `third = now+2s` stays fresher than any
+  // internal stamp. Same semantics, zero wall-clock racing.
   const T0 = new Date()
   const first = proposeProfilePatch(state, 'observed A twice', { mbti: 'INTP' }, T0)
-  await tick()
   const second = proposeProfilePatch(state, 'observed B twice', { mbti: 'ENTP' }, new Date())
   assert.equal(first.id, second.id, 'one pending at a time — the revision replaces it')
   assert.equal(second.rationale, 'observed B twice')
   // The learner hand-edits AFTER the proposal → updatedAt passes createdAt → stale.
-  await tick()
-  saveProfileEdit(state, { name: '本人改的' }, new Date())
-  await tick()
+  saveProfileEdit(state, { name: '本人改的' }, new Date(Date.now() + 1000))
   const resolved = resolveProfileProposal(state, second.id, true, new Date())
   assert.equal(resolved.status, 'stale')
   assert.equal(state.profile?.name, '本人改的', 'stale applies nothing')
   assert.equal(state.profile?.mbti ?? null, null)
   // Without an intervening hand edit, acceptance merges field-wise.
-  await tick()
-  const third = proposeProfilePatch(state, 'style evidence', { style: { pacing: 'exploratory' } }, new Date())
+  const third = proposeProfilePatch(state, 'style evidence', { style: { pacing: 'exploratory' } }, new Date(Date.now() + 2000))
   const applied = resolveProfileProposal(state, third.id, true, new Date())
   assert.equal(applied.status, 'applied')
   assert.equal(state.profile?.style.pacing, 'exploratory')
   assert.equal(state.profile?.name, '本人改的', 'merge is field-wise')
   assert.throws(() => resolveProfileProposal(state, third.id, false, new Date()), /already applied/)
   // Rejection changes nothing; unknown ids fail loud.
-  await tick()
-  const fourth = proposeProfilePatch(state, 'r', { freeNote: 'x' }, new Date())
+  const fourth = proposeProfilePatch(state, 'r', { freeNote: 'x' }, new Date(Date.now() + 2000))
   assert.equal(resolveProfileProposal(state, fourth.id, false, new Date()).status, 'rejected')
   assert.throws(() => resolveProfileProposal(state, 'ghost', true, T0), /unknown profile proposal id/)
 })
