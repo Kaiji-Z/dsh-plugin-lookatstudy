@@ -93,6 +93,83 @@ export function feedTurnActive(window: FeedWindow | undefined, stoppedAt: number
 }
 
 /**
+ * The panel's whole-thread bound is the host's own ordinary open window
+ * (session-controller HISTORY_PAGE_OPTIONS.maxMessages): a thread longer than
+ * this has always shown its newest part only, on every host generation.
+ */
+export const FEED_WINDOW_MESSAGES = 500
+
+/**
+ * A host history page starts at 50 messages (the same rule's turnWindow
+ * floor), so a window still shorter than THIS while older history is flagged
+ * is a cut, never the open bound: the open window lands just under 500
+ * messages for a long thread, a cut tail lands near the page floor.
+ */
+export const FEED_TAIL_MAX_MESSAGES = FEED_WINDOW_MESSAGES / 2
+
+/**
+ * Count the durable user/assistant messages in a window — the unit the host
+ * pages history in (its tailPageStart counts exactly these two event types).
+ * Pure.
+ * @param window - the bound session's event window snapshot, or undefined.
+ */
+export function feedWindowMessages(window: FeedWindow | undefined): number {
+  if (window === undefined || window.entries === undefined) return 0
+  let messages = 0
+  for (const entry of window.entries) {
+    const type = entry.event?.type
+    if (type === 'user/message' || type === 'assistant/message') messages++
+  }
+  return messages
+}
+
+/**
+ * Whether the bound thread's window is a truncated tail the panel must page
+ * back from. dsh 0.2.3-a4 `bufferOlder()`: when the last reference retaining
+ * a Session's `conversation` facet (the host main view holds it) is released
+ * while our facet-less reference keeps the thread, the controller keeps only
+ * the last page visible and buffers the rest — so a panel reopen on that
+ * thread would silently show half a conversation. The host flags the
+ * buffered part as `hasMore`. Pure.
+ * @param window - the bound session's event window snapshot, or undefined.
+ */
+export function feedWindowTruncated(window: FeedWindow | undefined): boolean {
+  return window?.hasMore === true && feedWindowMessages(window) < FEED_TAIL_MAX_MESSAGES
+}
+
+/**
+ * Page a truncated window back to the panel's bound: one `loadOlder()` per
+ * round while {@link feedWindowTruncated} holds (the host prepends one page
+ * per call and answers a no-op at the log's start). The walk also ends on a
+ * round that landed nothing — a window whose size did not move means the
+ * pager is failing or busy, and re-asking would spin — and on a refused
+ * call; either way the fold keeps rendering the window it has.
+ * @param window - reads the current window snapshot.
+ * @param loadOlder - the bound session's history pager, when the host face offers one.
+ * @param maxRounds - hard stop, defense against a pager that reports progress forever.
+ */
+export async function pageBackFeedWindow(
+  window: () => FeedWindow | undefined,
+  loadOlder: (() => Promise<void>) | undefined,
+  maxRounds = 64,
+): Promise<void> {
+  if (loadOlder === undefined) return
+  let landed = -1
+  for (let round = 0; round < maxRounds; round++) {
+    const snapshot = window()
+    if (!feedWindowTruncated(snapshot)) return
+    const size = snapshot?.entries.length ?? -1
+    if (size === landed) return
+    landed = size
+    try {
+      await loadOlder()
+    } catch {
+      return
+    }
+  }
+}
+
+/**
  * Issue #9: how long a turn-liveness window may sit WITHOUT its top seq
  * advancing before the panel reads it as stalled and unlocks the composer.
  * Generous on purpose: a legit in-flight tool call journals nothing for up to

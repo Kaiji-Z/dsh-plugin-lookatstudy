@@ -8,7 +8,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ctxSegments, fmtTokens, quizOptions, sectionDefaultOpen, statusTitle, unwrapRemoteValue, modelCatalogGroups } from '../src/client/views.tsx'
+import { ctxSegments, fmtTokens, quizOptions, sectionDefaultOpen, statusTitle, unwrapRemoteValue, modelCatalogGroups, resolveModelCatalogFace } from '../src/client/views.tsx'
 import { studyStore, type StudyState } from '../src/client/data.ts'
 import { STUDY_CSS } from '../src/client/styles.ts'
 
@@ -272,6 +272,19 @@ test('the phone form (2026-11-26): notebook floor, header compaction, touch size
   const compact = block(UPSTREAM_CSS, '@container (max-width: 520px)')
   assert.match(compact, /\.lks-ui \.lks14-appheader\{gap:8px\}/, 'the header gaps tighten')
   assert.match(compact, /\.lks-ui \.lks-hdr-xpbar,\.lks-ui \.lks-hdr-zoom-val\{display:none\}/, 'the XP track and the zoom percentage give their width back to the title')
+  // …and the model chip caps (2026-12-12): its label is the thread's REAL model
+  // name once the first-open read lands — live at 390px the chip measured 106 /
+  // 127 / 150px (glm-5.3-flash / DeepSeek-V4-Pro / the base cap) and the elastic
+  // title fell to 74 / 53 / 30px, under the 60px floor. The budget here is the
+  // measured one: 102px of title at the 78px placeholder chip, so every pixel
+  // the chip gains past 78px comes off the title —
+  //   title = 102 − (cap − 78) ≥ 60  ⟹  cap ≤ 120;  112 leaves 68px.
+  assert.match(compact, /\.lks-ui \.lks-modelface-chip\{max-width:(\d+)px\}/, 'the model chip caps inside the compact header')
+  const chipCap = Number(/\.lks-ui \.lks-modelface-chip\{max-width:(\d+)px\}/.exec(compact)?.[1])
+  assert.ok(chipCap <= 120, `the cap keeps the 390px title at or above the 60px floor (cap ${String(chipCap)}px)`)
+  assert.ok(chipCap >= 106, `the cap still holds the common short name whole — glm-5.3-flash measures 106px under a finger (cap ${String(chipCap)}px)`)
+  assert.ok(UPSTREAM_CSS.indexOf('.lks-ui .lks-modelface-chip{display:flex') > 0 && UPSTREAM_CSS.indexOf('@container (max-width: 520px)') > UPSTREAM_CSS.indexOf('.lks-ui .lks-modelface-chip{display:flex'), 'the cap follows the chip base rule (equal specificity — the later rule wins)')
+  assert.match(UPSTREAM_CSS, /\.lks-ui \.lks-modelface-chip\{[^}]*overflow:hidden;text-overflow:ellipsis/, 'the capped label ellipsizes instead of clipping a half glyph')
   assert.ok(!compact.includes('lks-hdr-title'), 'the title is never hidden — it is the elastic item that receives the room')
   // …and ONLY inside that block: a wide column keeps the full header chrome
   assert.equal(count(UPSTREAM_CSS, '.lks-hdr-zoom-val{display:none}'), count(compact, '.lks-hdr-zoom-val{display:none}'), 'the zoom percentage is hidden in the compact header and nowhere else')
@@ -859,6 +872,97 @@ test('modelCatalogGroups folds both catalog shapes into chip groups (issue #15)'
   assert.deepEqual(modelCatalogGroups({}), [])
   assert.deepEqual(modelCatalogGroups({ groups: [] }), [])
   assert.deepEqual(modelCatalogGroups(null), [])
+})
+
+test('resolveModelCatalogFace reads the catalog off the namespace this host has (dsh 0.2.3-a3 models-remote)', async () => {
+  const calls: string[] = []
+  const session = {
+    selectModel(req: Record<string, unknown>) { calls.push(`session.selectModel@${this === session ? 'session' : 'detached'}:${String(req.model)}`); return Promise.resolve({ ok: true }) },
+    modelCatalog() { calls.push('session.modelCatalog'); return Promise.resolve({ groups: [] }) },
+  }
+  // 0.2.3-a3+: the session namespace carries selectModel only; the reader is the
+  // one apply() arms through its RUNTIME inject of 'remote.models'. Faces are
+  // called ON their receiver (a detached host method throws inside the service).
+  const newerOnly = {
+    selectModel(req: Record<string, unknown>) { calls.push(`session.selectModel@${this === newerOnly ? 'session' : 'detached'}:${String(req.model)}`); return Promise.resolve({ ok: true }) },
+  }
+  const armed = () => { calls.push('armed catalog'); return Promise.resolve({ groups: [] }) }
+  const modern = resolveModelCatalogFace({ session: newerOnly }, armed)
+  assert.ok(modern !== undefined)
+  assert.deepEqual(await modern.catalog(), { groups: [] })
+  await modern.selectModel({ sessionId: 's', provider: 'p', model: 'm' })
+  assert.deepEqual(calls, ['armed catalog', 'session.selectModel@session:m'])
+  // no armed reader, no session catalog → undefined, never a half face
+  assert.equal(resolveModelCatalogFace({ session: newerOnly }), undefined)
+  // earlier hosts: no models namespace, the reader is never armed — the session-namespace read serves
+  calls.length = 0
+  const legacy = resolveModelCatalogFace({ session })
+  assert.ok(legacy !== undefined)
+  await legacy.catalog()
+  assert.deepEqual(calls, ['session.modelCatalog'])
+  // both present: the armed reader wins, the session catalog is never asked
+  calls.length = 0
+  await resolveModelCatalogFace({ session }, armed)!.catalog()
+  assert.deepEqual(calls, ['armed catalog'])
+  // selectModel missing → read-only chip, whatever the catalog side offers
+  assert.equal(resolveModelCatalogFace({ session: { modelCatalog: session.modelCatalog } }, armed), undefined, 'no selectModel')
+  assert.equal(resolveModelCatalogFace(undefined, armed), undefined)
+  assert.equal(resolveModelCatalogFace(null), undefined)
+  assert.equal(resolveModelCatalogFace({}), undefined)
+})
+
+test('cordis reflect: the models namespace is reached only through its runtime inject key (never read off the remote object)', async () => {
+  const { readFileSync } = await import('node:fs')
+  // Comments tell the story; only CODE is pinned.
+  const code = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+  const index = code('../src/client/index.ts')
+  const views = code('../src/client/views.tsx')
+  const panel = code('../src/client/panel.tsx')
+  // `remote.models` read off the injected `remote` service THROWS on a host that
+  // publishes the namespace ("cannot get property ... without inject" — the key
+  // is tracked separately and this plugin does not inject it statically because
+  // it is absent on earlier hosts). The one legal door is the runtime inject.
+  // Naming-independent: in the fold and the panel, the ONLY `.models` property
+  // read is the catalog GROUP's (`g.models`); any other receiver is a regression.
+  const receivers = (src: string): string[] => [...src.matchAll(/(\w+)\?*\.models\b/g)].map(m => m[1]!)
+  assert.deepEqual(receivers(views).filter(r => r !== 'g'), [], 'views: no `.models` read besides the catalog group')
+  assert.deepEqual(receivers(panel).filter(r => r !== 'g'), [], 'panel: no `.models` read besides the catalog group')
+  // index names the namespace only as a quoted KEY — never as a dotted access
+  assert.deepEqual(receivers(index.replace(/'[^'\n]*'/g, "''")), [], 'index: no dotted remote.models access')
+  assert.match(index, /injectFace\.call\(ctx, \['remote\.models'\]/, 'index arms the reader through the runtime inject of the nested key')
+  assert.match(index, /\['remote\.models'\]/, 'the scoped context is read by its nested KEY')
+  // the nested key never rides the static inject list — it would gate activation on every earlier host
+  const staticInject = /^export const inject = (\[.*\])$/m.exec(index)?.[1] ?? ''
+  assert.doesNotMatch(staticInject, /remote\.models/, staticInject)
+  assert.match(staticInject, /'remote\.session'/, 'the session namespace stays statically injected on every generation')
+})
+
+test('fresh-open placeholder (dsh 0.3.0 round): both projection effects re-run once the thread is staged', async () => {
+  const { readFileSync } = await import('node:fs')
+  const panel = readFileSync(new URL('../src/client/panel.tsx', import.meta.url), 'utf8')
+  // E1 (contextPressure) and E6 (modelSelection) read `ctx.sessions.scope(boundId)`.
+  // On a fresh page the thread is NOT staged when the binding changes — the
+  // feed effect below them is what stages it, one commit later — so an effect
+  // keyed on boundId alone finds no scope and never runs again. Live-caught on
+  // both host generations: a lesson with a history opened on a fresh page kept
+  // the chip's placeholder label (and the meter its estimate) until the learner
+  // switched threads; one switch and the real model appeared. The staged signal
+  // is the feed's own attach — no timer, no second staging path.
+  const depsOf = (key: string): string => {
+    const at = panel.indexOf(`faceOf('${key}')`)
+    assert.ok(at >= 0, `${key}: the projection read is present`)
+    const end = panel.indexOf('}, [boundId', at)
+    assert.ok(end >= 0 && end - at < 2500, `${key}: its effect's dependency list follows the read`)
+    return panel.slice(end, panel.indexOf('])', end) + 2)
+  }
+  for (const key of ['contextPressure', 'modelSelection']) {
+    assert.match(depsOf(key), /\bfeedAttached\b/, `${key}: re-reads when the feed attaches (the thread is staged by then)`)
+  }
+  // the signal is raised by the feed's attach alone (never by a timer elsewhere)
+  assert.equal([...panel.matchAll(/setFeedAttached\(true\)/g)].length, 1, 'exactly one attach signal')
+  const attachAt = panel.indexOf('setFeedAttached(true)')
+  assert.match(panel.slice(attachAt, attachAt + 520), /source\.subscribe\(\(\) => \{ queueMicrotask\(update\) \}\)/, '…raised inside the feed\'s attach, where its subscription goes live')
 })
 
 test('issue #16: the ecosystem-theme bridge and the _markdown_ scope hook', async () => {

@@ -485,6 +485,52 @@ export function modelCatalogGroups(res: unknown): ModelFaceGroup[] {
   }))
 }
 
+/** The two host faces behind the model chip: read the catalog, switch the model. */
+export interface ModelCatalogFace {
+  /** Read the deployment catalog (providers → models → efforts). */
+  readonly catalog: () => Promise<unknown>
+  /** Switch one thread's model (and reasoning effort) on the host. */
+  readonly selectModel: (req: Record<string, unknown>) => Promise<unknown>
+}
+
+/**
+ * The chip's faces across host generations. dsh 0.2.3-alpha.3 moved the
+ * deployment model catalog off the Session Remote namespace: `remote.session
+ * .modelCatalog()` no longer exists there, the read is `remote.models
+ * .catalog()` (the settings controller's namespace), while `selectModel`
+ * stayed on `remote.session`. `modelsCatalog` is that newer read, armed by
+ * apply()'s RUNTIME inject of `'remote.models'` (index.ts) — it can never be
+ * read off the injected `remote` object here: cordis reflect rewrites
+ * `remote.models` to the nested context key and refuses it unless injected
+ * (`cannot get property "remote.models" without inject`), and the key is
+ * absent on every earlier host, so listing it statically would gate the
+ * plugin's activation there. With no armed reader the session-namespace read
+ * serves every earlier host. Both faces are called ON their namespace — a
+ * host service method extracted from its receiver throws inside the service
+ * (the alpha retain lesson). Pure.
+ * @param remote - the client `remote` service, any shape (its `session` namespace is injected).
+ * @param modelsCatalog - the armed `remote.models.catalog()` reader, or undefined where the host has no such namespace.
+ * @returns both faces, or undefined when either is missing (the chip stays read-only).
+ */
+export function resolveModelCatalogFace(
+  remote: unknown,
+  modelsCatalog: (() => Promise<unknown>) | undefined = undefined,
+): ModelCatalogFace | undefined {
+  type Ns = Record<string, unknown>
+  const session = (remote as { session?: Ns } | null | undefined)?.session
+  const select = session?.selectModel
+  if (typeof select !== 'function') return undefined
+  let catalog = modelsCatalog
+  if (catalog === undefined) {
+    if (session === undefined || typeof session.modelCatalog !== 'function') return undefined
+    catalog = () => (session.modelCatalog as () => Promise<unknown>)()
+  }
+  return {
+    catalog,
+    selectModel: req => (select as (req: Record<string, unknown>) => Promise<unknown>).call(session, req),
+  }
+}
+
 /**
  * critique 2026-11-05 (P1): the tutor's closing ask rendered TWICE per turn —
  * emoji bullets inside the message body AND the identical starter chips below

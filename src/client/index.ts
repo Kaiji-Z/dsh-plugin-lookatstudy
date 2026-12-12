@@ -15,7 +15,7 @@
 import type { ReactNode } from 'react'
 import type { ClientContext } from './faces.ts'
 import { ensureStudyStyles } from './styles.ts'
-import { studyPanelView, setPanelShell } from './panel.tsx'
+import { studyPanelView, setPanelShell, setModelCatalogReader } from './panel.tsx'
 import { clickDrawerMask, mountStudyShell } from './shell-entry.ts'
 import { StudySettingsSection } from './settings.tsx'
 import { StudyDockPill } from './dock.tsx'
@@ -64,6 +64,30 @@ export function apply(ctx: ClientContext): void {
       toggleHostSidebar = () => { (layoutCtx as unknown as { layout: { toggleSidebar(): void } }).layout.toggleSidebar() }
       const scoped = layoutCtx as unknown as { effect(setup: () => () => void, label: string): void }
       scoped.effect(() => () => { toggleHostSidebar = undefined }, 'lookatstudy.drawer()')
+    })
+    // dsh 0.2.3-a3 moved the model catalog to the `remote.models` Remote
+    // namespace. Cordis reflect refuses a service property the plugin did
+    // not inject — `remote.models` read off the injected `remote` THROWS
+    // `cannot get property "remote.models" without inject` — and the key is
+    // absent on every earlier host, so it cannot ride the static inject list
+    // either. The same runtime inject as the layout face arms the newer
+    // reader: the callback fires only where the namespace exists, and the
+    // chip keeps its session-namespace read everywhere else.
+    injectFace.call(ctx, ['remote.models'], (modelsCtx) => {
+      let live = true
+      // deferred read: reading host services synchronously inside a
+      // notification re-enters the fiber's attach machinery until the stack
+      // blows (the alpha staging lesson) — a microtask breaks the cycle
+      queueMicrotask(() => {
+        if (!live) return
+        try {
+          // the nested context key itself — never `remote.models` off the service object
+          const models = (modelsCtx as unknown as Record<string, unknown>)['remote.models'] as { catalog?: unknown } | undefined
+          if (typeof models?.catalog === 'function') setModelCatalogReader(() => (models.catalog as () => Promise<unknown>).call(models))
+        } catch { /* namespace shape unknown — the chip keeps its fallback read */ }
+      })
+      const scoped = modelsCtx as unknown as { effect(setup: () => () => void, label: string): void }
+      scoped.effect(() => () => { live = false; setModelCatalogReader(undefined) }, 'lookatstudy.modelCatalog()')
     })
   }
   const shell = mountStudyShell(studyPanelView(ctx), () => tr('tab.label'), {

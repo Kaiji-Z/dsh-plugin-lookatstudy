@@ -1025,10 +1025,21 @@ export const UPSTREAM_CSS = `
    PERCENTAGE go: the bolt + Lv chip still carry progress (the rail card and
    the settings recap hold the exact figures) and the pair's disabled states
    already say which tier is active. The takeover view is the query container
-   (styles.ts), so a narrow desktop window gets the same relief. */
+   (styles.ts), so a narrow desktop window gets the same relief.
+   The MODEL CHIP caps here too (2026-12-12, live-measured at 390px): its
+   label is the thread's real model name, and the chip used to size a 4-char
+   placeholder — the first-open read sat on the model.unknown label until a
+   thread switch (panel.tsx, the feedAttached deps). With names on screen the
+   chip measured 106px (glm-5.3-flash), 127px (DeepSeek-V4-Pro), 150px (the
+   base cap) and the elastic title fell to 74 / 53 / 30px — under the 60px
+   floor scripts/probe-phone.mjs set. At 112px the common short name still
+   fits whole and the title never drops below 68px; a long one ellipsizes
+   (the picker lists it in full one tap away). NO backticks in this comment:
+   the sheet is a template literal. */
 @container (max-width: 520px){
   .lks-ui .lks14-appheader{gap:8px}
   .lks-ui .lks-hdr-xpbar,.lks-ui .lks-hdr-zoom-val{display:none}
+  .lks-ui .lks-modelface-chip{max-width:112px}
 }
 
 /* The starter chips ride a one-line sideways scroller (styles.ts: nowrap +

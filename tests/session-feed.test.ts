@@ -207,6 +207,66 @@ test('turnStalled: a motionless window reads as over after the stall window (iss
   assert.equal(turnStalled(true, 12, 10, 5_000, 5_000 + TURN_STALL_MS + 10_000), false)
 })
 
+// ——— dsh 0.2.3-a4: the conversation facet's release cuts a held window to its tail page ———
+
+function thread(messages: number, hasMore: boolean): FeedWindow {
+  const entries: FeedEntry[] = []
+  for (let i = 0; i < messages; i++) entries.push(entry({ type: i % 2 === 0 ? 'user/message' : 'assistant/message', seq: i + 1, data: {} }))
+  return { entries, hasMore }
+}
+
+test('feedWindowTruncated flags a cut tail, never the ordinary open window (dsh 0.2.3-a4 bufferOlder)', async () => {
+  const { feedWindowMessages, feedWindowTruncated, FEED_WINDOW_MESSAGES, FEED_TAIL_MAX_MESSAGES } = await import('../src/client/session-feed.ts')
+  assert.equal(FEED_WINDOW_MESSAGES, 500, 'the panel bound is the host open window (HISTORY_PAGE_OPTIONS.maxMessages)')
+  // messages only — tool traffic, steps and live chunks are not the paging unit
+  assert.equal(feedWindowMessages(win([
+    entry({ type: 'user/message', seq: 1 }), entry({ type: 'tool/call', seq: 2 }), entry({ type: 'tool/result', seq: 3 }),
+    entry({ type: 'assistant/message', seq: 4 }), entry({ type: 'step/end', seq: 5 }), transient({ type: 'assistant/live-chunk', seq: 6 }),
+  ])), 2)
+  assert.equal(feedWindowMessages(undefined), 0)
+  // the cut: older history flagged while the window is a short tail
+  assert.equal(feedWindowTruncated(thread(50, true)), true, 'a 50-message tail with buffered history is a cut')
+  // the ordinary open window of a long thread: flagged history at (just under) the bound — leave it
+  assert.equal(feedWindowTruncated(thread(FEED_WINDOW_MESSAGES, true)), false)
+  assert.equal(feedWindowTruncated(thread(FEED_TAIL_MAX_MESSAGES, true)), false)
+  // a whole short thread flags nothing
+  assert.equal(feedWindowTruncated(thread(50, false)), false)
+  assert.equal(feedWindowTruncated(undefined), false)
+})
+
+test('pageBackFeedWindow pages a cut tail back to the bound and knows when to stop (dsh 0.2.3-a4)', async () => {
+  const { pageBackFeedWindow } = await import('../src/client/session-feed.ts')
+  // a 120-message thread the host cut to its last 20 messages: each page lands 50
+  let current: FeedWindow = thread(20, true)
+  let calls = 0
+  await pageBackFeedWindow(() => current, async () => {
+    calls++
+    const size = Math.min(120, current.entries.length + 50)
+    current = thread(size, size < 120)
+  })
+  assert.equal(calls, 2, '20 → 70 → 120: two pages, then hasMore clears')
+  assert.equal(current.entries.length, 120)
+  // no pager (a composition without loadOlder) — nothing to ask, nothing thrown
+  await assert.doesNotReject(pageBackFeedWindow(() => thread(20, true), undefined))
+  // an untruncated window never pages
+  calls = 0
+  await pageBackFeedWindow(() => thread(50, false), async () => { calls++ })
+  assert.equal(calls, 0)
+  // a pager that lands nothing ends the walk instead of spinning
+  calls = 0
+  await pageBackFeedWindow(() => thread(20, true), async () => { calls++ })
+  assert.equal(calls, 1, 'one round proves the window does not move')
+  // a refused call ends the walk
+  calls = 0
+  await pageBackFeedWindow(() => thread(20, true), async () => { calls++; throw new Error('session/not-found') })
+  assert.equal(calls, 1)
+  // the round cap holds against a window that grows without ever becoming whole
+  calls = 0
+  let size = 20
+  await pageBackFeedWindow(() => thread(size, true), async () => { calls++; size += 1 }, 5)
+  assert.equal(calls, 5)
+})
+
 // ——— D4: in-stream artifact hydration + the sediment backlog ———
 
 import { hydrateArtifactRows, sedimentBacklog, type ArtifactLike } from '../src/client/session-feed.ts'

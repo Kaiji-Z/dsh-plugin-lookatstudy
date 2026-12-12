@@ -38,6 +38,11 @@
  *      render id made mermaid tear down the earlier SVG (global ids now).
  *      Vacuous when no diagram appears within the wait (no mermaid fence, or
  *      the CDN is unreachable) — the detail says so.
+ *  20. the app header survives a LONG model name (2026-12-12: the chip shows
+ *      the thread's real model from the first open — it used to sit on a
+ *      4-char placeholder — and a 150px chip squeezed the title to 30px at
+ *      390px): the compact header caps the chip, the title keeps ≥60px, the
+ *      label ellipsizes. Measured with the label overwritten in the DOM.
  *
  * READ-ONLY for learner state: NO lesson click (a click IS an attempt), NO
  * send, NO write route. One write path exists regardless and is pinned by the
@@ -358,6 +363,42 @@ const headerSpill = chat.headerChildren.filter(c => c.right > chat.vw + 1)
 probe('6 the app header keeps room for the title and spills nothing',
   title !== undefined && title.w >= 60 && headerSpill.length === 0,
   `title=${title === undefined ? 'missing' : `${String(title.w)}px`} spill=${String(headerSpill.length)}${headerSpill[0] === undefined ? '' : ` (${headerSpill[0].cls}→${String(headerSpill[0].right)})`}`)
+
+// —— 20. the header survives a long model name ——
+// 2026-12-12: the chip's label is the thread's REAL model name once the
+// first-open read lands (it used to sit on a 4-char placeholder until a thread
+// switch), so this probe had only ever measured the placeholder width. Live at
+// 390px: 106px (glm-5.3-flash) → title 74px; 127px (DeepSeek-V4-Pro) → 53px;
+// 150px (the base cap) → 30px — under check 6's own 60px floor. The compact
+// header now caps the chip. The label is overwritten in the DOM for the
+// measurement only and restored at once — no model is switched, nothing is sent.
+{
+  const long = await page.evaluate((text) => {
+    const chip = document.querySelector('[data-testid="model-face-chip"]')
+    if (chip === null) return null
+    // the label is the chip's last text node (the bolt svg comes first)
+    const walker = document.createTreeWalker(chip, NodeFilter.SHOW_TEXT)
+    let node = null
+    for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) if (n.textContent.trim() !== '') node = n
+    if (node === null) return null
+    const original = node.textContent
+    node.textContent = text
+    const header = document.querySelector('.lks14-appheader')
+    const shown = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+    const rect = el => { const r = el.getBoundingClientRect(); return { w: Math.round(r.width), right: Math.round(r.right) } }
+    const kids = header === null ? [] : [...header.children].filter(shown).map(c => ({ cls: c.className.slice(0, 28), ...rect(c) }))
+    const out = { vw: innerWidth, kids, truncated: chip.scrollWidth > chip.clientWidth, chipMax: getComputedStyle(chip).maxWidth }
+    node.textContent = original
+    return out
+  }, 'DeepSeek-V4.1-Flash')
+  const longTitle = long?.kids.find(c => c.cls === 'lks-hdr-title')
+  // the header's child is the chip's wrapper span (the button sits inside it)
+  const longChip = long?.kids.find(c => c.cls === 'lks-modelface')
+  const longSpill = long?.kids.filter(c => c.right > long.vw + 1) ?? []
+  probe('20 the app header survives a long model name (the chip caps, the title keeps its room)',
+    long !== null && longTitle !== undefined && longTitle.w >= 60 && longSpill.length === 0 && long.truncated === true,
+    long === null ? 'chip absent' : `name="DeepSeek-V4.1-Flash" title=${longTitle === undefined ? 'missing' : `${String(longTitle.w)}px`} chip=${longChip === undefined ? 'missing' : `${String(longChip.w)}px`} (max ${long.chipMax}, label ${long.truncated ? 'ellipsized' : 'whole'}) spill=${String(longSpill.length)}`)
+}
 probe('9 the 对话 pane fits the screen (composer included)', fits(chat) && chat.composer !== null && chat.composer.bottom <= chat.vh + 1, fitDetail(chat))
 
 // —— 18. starter chips stay one line; no resize grip under a finger ——

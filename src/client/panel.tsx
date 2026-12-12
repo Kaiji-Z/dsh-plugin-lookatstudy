@@ -37,7 +37,7 @@ import { renderLessonConceptMap } from './diagrams.ts'
 import { speechSentencesOf } from '../vendor/speech-text.ts'
 import { markReadingSentence, clearReadingMark, clearReadingHighlightRegistry, resetReadingCursor, centerReadingRangeInView } from './reading-mark.ts'
 import { speakMathInSentence } from '../vendor/math-speech.ts'
-import { feedRows, feedLastSeq, feedTurnActive, hydrateArtifactRows, sedimentBacklog, importProgressOf, importJobDead, TURN_STALL_MS, turnStalled } from './session-feed.ts'
+import { feedRows, feedLastSeq, feedTurnActive, feedWindowTruncated, pageBackFeedWindow, hydrateArtifactRows, sedimentBacklog, importProgressOf, importJobDead, TURN_STALL_MS, turnStalled, type FeedWindow } from './session-feed.ts'
 import { ErrorBoundary, ContentBoundary } from './error-boundary.tsx'
 import { wireCodeBlockCopy } from './codeblock.ts'
 import { panelTheme, subscribePanelTheme, followHostTheme, subscribeFollowHostTheme, readingWidthPref, setReadingWidthPref, subscribeReadingWidth } from './theme.ts'
@@ -46,7 +46,7 @@ import { toastStore, type ToastItem, type ToastSeverity } from './toast.ts'
 import { ArtifactCard, FoldableArtifactCard, FoldableQuizCard, markArtifactsSeen, unseenArtifacts, type ArtifactRow } from './artifact-cards.tsx'
 import { showStudyToast } from './toast.ts'
 import { applyHighlights, getTextModel, locateInModel, planSegments } from './highlights.ts'
-import { statusTitle, quizOptions, sectionDefaultOpen, mergeRailSearch, effectiveOpen, pickNarrowPane, isStuck, swipePane, swipeEligible, settleMs, pickRandomDue, friendlyError, threadAutoTitle, threadGroupPills, threadCoverageLabel, reasoningSummaryLine, importSessionTitle, unwrapRemoteValue, modelCatalogGroups, retryPromptOf, stripDuplicateAsk, type ChatRow } from './views.tsx'
+import { statusTitle, quizOptions, sectionDefaultOpen, mergeRailSearch, effectiveOpen, pickNarrowPane, isStuck, swipePane, swipeEligible, settleMs, pickRandomDue, friendlyError, threadAutoTitle, threadGroupPills, threadCoverageLabel, reasoningSummaryLine, importSessionTitle, unwrapRemoteValue, modelCatalogGroups, resolveModelCatalogFace, retryPromptOf, stripDuplicateAsk, type ChatRow, type ModelCatalogFace } from './views.tsx'
 import { ListSectionView, nextStudyAfterView, sectionWorldOf } from './maprail.tsx'
 import { GlobalTooltip } from './tooltip.tsx'
 import { ConfirmCard } from './confirmcard.tsx'
@@ -721,6 +721,10 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
   // projection (getSnapshot/subscribe off the session face). When the
   // projection or the window size is absent, the meter falls back to the
   // labeled char estimate.
+  // `feedAttached` is in the deps: on a fresh page the thread is NOT staged
+  // when the binding changes — the feed effect below is what stages it, one
+  // commit later — so a read keyed on boundId alone finds no scope and never
+  // runs again (the meter sat on its estimate until a thread switch).
   useEffect(() => {
     setPressure(null)
     setBreakdown(null) // bound-session switch: the old thread's composition must not outlive it
@@ -752,10 +756,12 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
       }
     } catch { /* projections absent — the estimate path covers it */ }
     return () => { disposed = true; off?.(); closeStage?.() }
-  }, [boundId, ctx.sessions])
+  }, [boundId, feedAttached, ctx.sessions])
   // E6: the model/effort switcher state — catalog + current selection off the
   // bound session (modelSelection projection); switching rides the host's
   // selectModel remote. Feature-degrades to a read-only chip when absent.
+  // `feedAttached` for the same reason as E1 — without it a lesson opened on
+  // a fresh page kept the placeholder label until the learner switched threads.
   const [modelFace, setModelFace] = useState<{ provider: string; model: string; reasoningEffort?: string } | null>(null)
   useEffect(() => {
     setModelFace(null)
@@ -780,7 +786,7 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
       }
     } catch { /* modelSelection absent — read-only mode */ }
     return () => { disposed = true; off?.(); closeStage?.() }
-  }, [boundId, ctx.sessions])
+  }, [boundId, feedAttached, ctx.sessions])
 
   // The tutor chat stream: subscribe to the bound lesson thread's event window.
   // The host only opens a window for the STAGED session — rc: current via
@@ -805,6 +811,21 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
       const binding = (ctx.sessions as { binding(id: string): { eventSource?: { getSnapshot(): unknown; subscribe(l: () => void): () => void } } | undefined }).binding(boundId)
       const source = binding?.eventSource
       if (source === undefined) return false
+      // dsh 0.2.3-a4: the host may cut this window to its tail page (the
+      // conversation facet's release — feedWindowTruncated); page it back to
+      // the panel's bound. The pager is the session face's own `loadOlder`,
+      // feature-detected like every other face — a composition without it
+      // keeps the window it has.
+      const actx = ctx.sessions.scope(boundId)
+      const face = actx === undefined ? undefined : ctx.sessions.sessionOf(actx) as { loadOlder?: unknown } | undefined
+      const loadOlder = typeof face?.loadOlder === 'function' ? () => (face as { loadOlder(): Promise<void> }).loadOlder() : undefined
+      let paging = false
+      const pageBack = (): void => {
+        if (disposed || paging || loadOlder === undefined) return
+        if (!feedWindowTruncated(source.getSnapshot() as FeedWindow | undefined)) return
+        paging = true
+        void pageBackFeedWindow(() => source.getSnapshot() as FeedWindow | undefined, loadOlder).finally(() => { paging = false })
+      }
       const update = (): void => {
         const snap = source.getSnapshot() as never
         setRows(feedRows(snap))
@@ -817,6 +838,7 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
         // depth flags would otherwise lock the composer forever
         const active = feedTurnActive(snap, stopWatermarkRef.current)
         setFeedGen(active && !turnStalled(active, lastSeq, prevSeq, lastAdvanceAtRef.current, Date.now()))
+        pageBack()
       }
       update()
       setFeedAttached(true)
@@ -1160,10 +1182,12 @@ function StudyPanelBody({ ctx }: { ctx: ClientContext }): ReactNode {
         createElement('span', { className: 'lks-hdr-stat', 'data-tooltip': tr('header.level') }, `Lv${String(progress?.level ?? 1)}`),
         // E6: the model/effort face — chip shows the bound thread's model;
         // click opens the catalog picker (host selectModel under the hood).
+        // The catalog read lives on a Remote namespace that moved in dsh
+        // 0.2.3-a3 — resolveModelCatalogFace picks the one this host has.
         createElement(ModelFaceChip, {
           sessionId: boundId,
           current: modelFace,
-          selectModel: (ctx as { remote?: { session?: { selectModel?: (req: Record<string, unknown>) => Promise<unknown>; modelCatalog?: () => Promise<unknown> } } }).remote?.session,
+          faces: resolveModelCatalogFace((ctx as { remote?: unknown }).remote, MODEL_CATALOG.current),
         }),
         // E7: the font scale pair — three tiers (0.9 / 1 / 1.1), persisted.
         createElement('span', { className: 'lks-hdr-zoom' },
@@ -1384,26 +1408,27 @@ function CommandPalette({ searchLessons, courses, onClose, onLesson, onCourse, o
  * thread's modelSelection projection; opening it fetches the host catalog
  * (providers → models → efforts) and picking calls selectModel on the host —
  * the SAME face the host's own picker uses. Degrades to a read-only chip
- * when either face is absent (P0's recorded degradation).
+ * when either face is absent (P0's recorded degradation). `faces` arrives
+ * already resolved per host generation (resolveModelCatalogFace).
  */
-function ModelFaceChip({ sessionId, current, selectModel }: {
+function ModelFaceChip({ sessionId, current, faces }: {
   sessionId: string | null
   current: { provider: string; model: string; reasoningEffort?: string } | null
-  selectModel: { selectModel?: (req: Record<string, unknown>) => Promise<unknown>; modelCatalog?: () => Promise<unknown> } | undefined
+  faces: ModelCatalogFace | undefined
 }): ReactNode {
   const [open, setOpen] = useState(false)
   const [groups, setGroups] = useState<Array<{ id: string; name: string; models: Array<{ id: string; name: string; effort?: string }> }> | null>(null)
   const [busy, setBusy] = useState(false)
-  const catalogReachable = selectModel?.modelCatalog !== undefined && selectModel?.selectModel !== undefined && sessionId !== null
+  const catalogReachable = faces !== undefined && sessionId !== null
   const label = current === null ? tr('model.unknown') : `${current.model}${current.reasoningEffort !== undefined && current.reasoningEffort !== '' ? ` · ${current.reasoningEffort}` : ''}`
   useEffect(() => { if (!open) setGroups(null) }, [open])
   const load = (): void => {
-    if (groups !== null || selectModel?.modelCatalog === undefined) return
+    if (groups !== null || faces === undefined) return
     // issue #15: hosts from dsh 0.2.1-rc.3 wrap remote responses as
     // { ok, value } / { ok, error } — modelCatalogGroups unwraps BOTH that
     // envelope and the bare older shape, and throws on enveloped failures so
     // the rejection branch can surface what actually happened.
-    void selectModel.modelCatalog().then(cat => {
+    void faces.catalog().then(cat => {
       setGroups(modelCatalogGroups(cat))
     }, err => {
       console.error('[lookatstudy] modelCatalog failed:', err)
@@ -1412,9 +1437,9 @@ function ModelFaceChip({ sessionId, current, selectModel }: {
     })
   }
   const pick = (provider: string, model: string, effort: string | undefined): void => {
-    if (selectModel?.selectModel === undefined || sessionId === null) return
+    if (faces === undefined || sessionId === null) return
     setBusy(true)
-    void selectModel.selectModel({ sessionId, provider, model, reasoningEffort: effort })
+    void faces.selectModel({ sessionId, provider, model, reasoningEffort: effort })
       .then(res => { unwrapRemoteValue(res) })
       .then(() => {
         setOpen(false)
@@ -1513,6 +1538,19 @@ function StudyToastStack(): ReactNode {
 const PANEL_SHELL: { current: { suppressHandBack(fn: () => void): void } | null } = { current: null }
 export function setPanelShell(shell: { suppressHandBack(fn: () => void): void } | null): void {
   PANEL_SHELL.current = shell
+}
+
+/**
+ * dsh 0.2.3-a3+: the `remote.models.catalog()` reader, armed by apply()'s
+ * runtime inject of `'remote.models'` (index.ts) — undefined on every host
+ * without that namespace, where the chip falls back to the session-namespace
+ * read. Read at render, so a reader armed after the first mount is picked up
+ * by the panel's next poll render.
+ */
+const MODEL_CATALOG: { current: (() => Promise<unknown>) | undefined } = { current: undefined }
+/** Arm (or clear) the newer catalog reader; module-scoped like the shell. */
+export function setModelCatalogReader(reader: (() => Promise<unknown>) | undefined): void {
+  MODEL_CATALOG.current = reader
 }
 
 /**
